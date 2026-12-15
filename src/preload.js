@@ -1,7 +1,7 @@
 // Save only public source cards. Personal records and manual searches stay out of this cache.
 let deskSources=null;
 const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
-const sourceCacheKey='gradtwin.sources.v4';
+const sourceCacheKey='gradtwin.sources.v5';
 const sourceLifetime=30*60*1000;
 function sourceScope(){
   const {major,country,school,role,year,duration,work}=profile;
@@ -19,13 +19,14 @@ function sourceQuery(kind,topic,country=profile.country){
   if(kind==='regional')return {...base,topic:regionalName(),major};
   return {...base,school,topic:topic??major,major};
 }
-function cleanCards(data,kind){
+function cleanCards(data,kind,country=profile?.country||''){
   if(!Array.isArray(data))return [];
   const today=dayKey(),seen=new Set(),links=new Set();
   return data.slice(0,60).filter(c=>{
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     if(kind==='jobs'&&!jobPage(c.url,c.name))return false;
+    if(locateSource(c.location,c.name+' '+c.description,country,kind,new URL(c.url).hostname)===null)return false;
     if(needsTranslation([c.name,c.description,c.location,c.time].join(' ')))return false;
     if(kind==='groups'&&/\b(conferences?|journals?|proceedings|symposium|webinars?)\b/i.test(c.name))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
@@ -101,7 +102,7 @@ async function requestSources(input){
       if(!result.ok)throw new Error();
       return result.json();
     })()]);
-    const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind);
+    const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind,input.country);
     return cards.length?{cards,mode:'live',live:true,cached:!!data.cached,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
   }catch{return {reason:'unavailable'};}
 }

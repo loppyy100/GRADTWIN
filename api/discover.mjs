@@ -1,4 +1,4 @@
-import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet,needsTranslation} from '../src/discovery.js';
+import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet,needsTranslation,locateSource} from '../src/discovery.js';
 import {response,settings} from './kimi.mjs';
 
 const searchCache=new Map();
@@ -189,7 +189,10 @@ function assembleCards(entries,sources,q){
     const key=sourceTitleKey(name),urlKey=sourceURLKey(page.url);
     if(seen.has(key)||jobs&&links.has(urlKey))continue;
     let time=cleanSnippet(cleanSource(entry.time,100));
-    const location=cleanSnippet(cleanSource(entry.location,110))||'Location not listed';
+    const found=locateSource(page.title,page.text,q.country,q.kind,new URL(page.url).hostname);
+    if(found===null)continue;
+    const supplied=cleanSnippet(cleanSource(entry.location,110));
+    const location=jobs?found||'Location unverified':supplied&&sourceTitleKey(page.text+' '+page.title).includes(sourceTitleKey(supplied))?supplied:found||'Location not listed';
     if(needsTranslation([name,description,location,time].join(' ')))continue;
     // A translated name still needs a verbatim anchor in the retrieved text.
     const original=cleanSource(entry.sourceName,180);

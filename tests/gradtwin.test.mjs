@@ -1740,6 +1740,7 @@ test('Career searches broaden, deduplicate, rank, date-filter and paginate real 
     let searches=0;
     const ui=await studentDesk(p,q=>{
       if(q.kind==='jobs')searches++;
+      if(q.country==='Canada')return Response.json({mode:'live',cards:[{...sampleSource(q),name:'Museum · Curator',location:'Toronto, Canada'}]});
       return Response.json(q.kind==='jobs'?result:{mode:'unavailable',cards:[]});
     });
     await ui.sourceState().pending;
@@ -2139,4 +2140,16 @@ test('English discovery surfaces suppress untranslated cached results',async()=>
   await ui.sourceState().pending;
   for(const s of Object.values(ui.sourceState().defaults))assert.equal(s.cards.length,0);
   assert.ok(ui.dailyItems().every(t=>!t.text.includes('学校活动')));
+});
+
+test('Campus and careers use source locations rather than the search country',async()=>{
+  const {locateSource}=await import('../src/discovery.js');
+  for(const place of ['Toronto, Canada','Hong Kong','India','US','New York','California'])
+    assert.equal(locateSource('Artist intern','Location: '+place,'Bahamas','jobs'),null);
+  assert.equal(locateSource('Software intern in Shanghai','Apply today','China','jobs'),'Shanghai, China');
+  assert.equal(locateSource('Software intern','工作地点：上海','China','jobs'),'Shanghai, China');
+  assert.equal(locateSource('US vacancy','Remote worldwide','China','jobs'),'Worldwide remote · United States');
+  assert.equal(locateSource('Nursing','University of Sydney','Nigeria','admissions'),null);
+  assert.equal(locateSource('Nursing','','Nigeria','admissions','college.edu.au'),null);
+  assert.equal(locateSource('Nurse','Join us today','Nigeria','jobs'),'');
 });

@@ -52,6 +52,41 @@ function relatedRoles(term,major=''){
   const topic=(term||major).trim();
   return [...new Set([topic,...(field?.[1]||['intern','assistant','graduate trainee','research assistant','coordinator','entry level'].map(s=>topic+' '+s))])].filter(Boolean);
 }
+const locationFacts=[
+  ['Hong Kong',/\bhong kong\b|香港/i],['China',/\b(shanghai|beijing|harbin|guangzhou|shenzhen|hangzhou|nanjing|chengdu|wuhan|china)\b|上海|北京|哈尔滨|深圳|中国/i],
+  ['Bahamas',/\b(nassau|freeport|bahamas)\b/i],['Nigeria',/\b(lagos|abuja|ibadan|kano|benin city|port harcourt|nigeria)\b/i],
+  ['India',/\b(bengaluru|bangalore|pune|hyderabad|chennai|delhi|mumbai|india)\b/i],
+  ['Canada',/\b(ontario|toronto|montreal|vancouver|alberta|canada)\b/i],['Australia',/\b(sydney|melbourne|perth|australia)\b/i],
+  ['United Kingdom',/\b(london|manchester|england|scotland|united kingdom|uk)\b/i],
+  ['United States',/\b(new york|san francisco|boston|seattle|chicago|california|washington dc|los angeles|texas|florida|usa|united states)\b/i],
+  ['Singapore',/\bsingapore\b/i],['Germany',/\b(berlin|munich|germany)\b/i],['France',/\b(paris|france)\b/i],
+  ['Japan',/\b(tokyo|japan)\b/i],['Ghana',/\b(accra|ghana)\b/i],['Kenya',/\b(nairobi|kenya)\b/i]
+];
+function locateSource(title,text,requested,kind,site=''){
+  const expected=locationFacts.find(([country])=>country.toLowerCase()===requested.replace(/^the /i,'').toLowerCase())?.[0]||requested;
+  const tagged=text.match(/(?:\blocation\b|\bbased in\b|\bworkplace\b|工作地点|工作城市)\s*[:：·|–-]?\s*([^\n.;|]{2,54})/i)?.[1];
+  const remote=/\b(remote worldwide|worldwide remote|work from anywhere|open worldwide|all countries|globally remote)\b/i.test(title+' '+text);
+  const chinese={上海:'Shanghai',北京:'Beijing',哈尔滨:'Harbin',深圳:'Shenzhen',中国:'China',香港:'Hong Kong'};
+  const countryHost=site.match(/\.(au|ng|cn|bs|uk|ca|in|hk)$/i)?.[1]?.toLowerCase();
+  const hostCountry={au:'Australia',ng:'Nigeria',cn:'China',bs:'Bahamas',uk:'United Kingdom',ca:'Canada',in:'India',hk:'Hong Kong'}[countryHost];
+  for(const segment of [tagged,title,text].filter(Boolean)){
+    const matches=locationFacts.flatMap(([country,pattern])=>{
+      const m=segment.match(pattern)||(country==='United States'&&segment.match(/\bUS\b|\bU\.S\.(?:A\.)?/));
+      return m?[{country,at:m.index,city:chinese[m[0]]||m[0]}]:[];
+    }).sort((a,b)=>a.at-b.at);
+    if(!matches.length)continue;
+    const local=matches.find(x=>x.country===expected);
+    const {country,city}=local||matches[0];
+    if(!local&&expected&&locationFacts.some(([c])=>c===expected)){
+      if(kind==='jobs'&&remote)return 'Worldwide remote · '+country;
+      if(['jobs','admissions','events','groups','regional'].includes(kind))return null;
+    }
+    return city.toLowerCase()===country.toLowerCase()||/^(us|usa|uk)$/i.test(city)?country:city+', '+country;
+  }
+  if(kind==='admissions'&&hostCountry&&expected&&hostCountry!==expected)return null;
+  if(kind==='jobs'&&remote)return 'Worldwide remote';
+  return '';
+}
 function roleTitle(title){
   return /\b(?:intern(?:ship)?|assistant|associate|trainee|graduate|junior|engineer|developer|designer|nurse|nursing officer|clinical placement|health worker|caregiver|nurse aide|healthcare aide|volunteer|artist|illustrator|animator|curator|photographer|analyst|programmer|scientist|coordinator|accountant|technician|specialist|researcher|consultant|officer|teacher|tutor|writer|editor|architect|pharmacist|apprentice|fellow|traineeship|placement)\b|实习|工程师|校招|设计师/i.test(title);
 }
@@ -113,4 +148,4 @@ function jobBoards(term,country,graduate){
     ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
   ].filter(Boolean);
 }
-export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet,needsTranslation};
+export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet,needsTranslation,locateSource};
