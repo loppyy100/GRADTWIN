@@ -878,6 +878,8 @@ test('Maps use an offline locator for known landmarks and query other public ven
   await ui.showMap({...cardExample,location:'Harbin Institute of Technology'},'updates');
   assert.match(ui.el('#venue-map').innerHTML,/www.openstreetmap.org\/export\/embed.html/);
   assert.match(ui.el('#venue-map').innerHTML,/marker=45\.74157,126\.62671/);
+  assert.match(ui.el('#venue-map').innerHTML,/Approximate Harbin landmarks/);
+  assert.doesNotMatch(ui.el('#venue-map').innerHTML,/<iframe/);
   const calls=[];
   const live=uiContext(async path=>{
     if(path==='/api/kimi')return Response.json({configured:true});
@@ -891,6 +893,7 @@ test('Maps use an offline locator for known landmarks and query other public ven
   await live.showMap(card,'events');
   assert.match(live.el('#venue-map').innerHTML,/marker=5\.6,-0\.2/);
   assert.match(live.el('#venue-map').innerHTML,/Possible match via Photon/);
+  assert.match(live.el('#venue-map').innerHTML,/Open street map.*|5\.60000, -0\.20000/);
   await live.showMap(card,'events');
   assert.equal(calls.length,1);
   assert.doesNotMatch(calls[0],/Student%20Example/);

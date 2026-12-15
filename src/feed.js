@@ -187,13 +187,15 @@ function mapButton(card,kind,index){
   if(kind==='jobs'||!card.location||/^(online|worldwide|international network|location not listed|multiple locations|various|virtual|remote|tbd|tba|united kingdom · university chapters|heilongjiang, china|harbin, china|unknown)/i.test(card.location))return '';
   return `<button class="inline" data-action="map" data-index="${index}" data-kind="${kind}">${icon('pin',15)}Map</button>`;
 }
-function mapFrame(lon,lat,label){
+function mapFrame(lon,lat,label,preset){
   const bbox=[lon-.011,lat-.007,lon+.011,lat+.007].map(n=>n.toFixed(6)).join(',');
   const base='https://www.openstreetmap.org';
-  return `<iframe class="mini-map" title="Venue map" src="${base}/export/embed.html?bbox=${bbox}&amp;layer=mapnik&amp;marker=${lat},${lon}"></iframe>
-    <small>${esc(label)} · Check the venue with the organizer.</small>
-    <div class="row"><a href="${base}/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
-      <a class="inline" target="_blank" rel="noopener noreferrer" href="${base}/?mlat=${lat}&amp;mlon=${lon}#map=16/${lat}/${lon}">Larger map ↗</a></div>`;
+  const embed=`${base}/export/embed.html?bbox=${bbox}&amp;layer=mapnik&amp;marker=${lat},${lon}`;
+  return `<small>${esc(label)} · Check the venue with the organizer.</small>
+    <div class="row"><a class="inline" target="_blank" rel="noopener noreferrer" href="${base}/?mlat=${lat}&amp;mlon=${lon}#map=16/${lat}/${lon}">Open street map ↗</a>
+      <a href="${embed}" target="_blank" rel="noopener noreferrer">${lat.toFixed(5)}, ${lon.toFixed(5)} ↗</a></div>
+    ${preset>=0?locatorMap(preset):`<iframe class="mini-map" title="Venue map" src="${embed}"></iframe>`}
+    <small><a href="${base}/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>`;
 }
 async function showMap(card,kind){
   if(!card)return;
@@ -203,7 +205,7 @@ async function showMap(card,kind){
     regionalName(),profile.country].filter(Boolean).join(', ');
   const search=`<a class="inline" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer">Search OpenStreetMap ↗</a>`;
   modal('Venue map',`<section class="venue"><h3>${esc(card.name)}</h3><p>${esc(venue)}</p>
-    <div id="venue-map" role="status"><span class="spinner"></span> Locating venue…</div>
+    <div id="venue-map" role="status">${search}<span>Locating venue…</span></div>
     <a href="${esc(card.url)}" target="_blank" rel="noopener noreferrer" class="inline">Check the source ↗</a></section>`);
   let point=localPlaces.get(q);
   const preset=knownVenue(venue);
@@ -231,7 +233,7 @@ async function showMap(card,kind){
     }catch{/* The source and manual map search stay usable. */}
   }
   if(token!==mapRequest||!dialog.open||!$('#venue-map'))return;
-  $('#venue-map').innerHTML=point?mapFrame(...point):`<p>Couldn’t place this venue. Check the source for a street address.</p>${search}`;
+  $('#venue-map').innerHTML=point?mapFrame(...point,preset):`<p>Couldn’t place this venue. Check the source for a street address.</p>${search}`;
 }
 
 // Small north-up locator for the demo. This uses landmark coordinates, with no routing or inferred streets.
@@ -242,7 +244,7 @@ const harbinPins=[
   ['Provincial Museum',126.6409,45.7576,11,'start']
 ];
 function knownVenue(venue){
-  if(venue==='Harbin Institute of Technology')return 2;
+  if(/^(?:harbin institute of technology|哈尔滨工业大学|HIT)$/i.test(venue))return 2;
   if(venue==='Heilongjiang Provincial Museum, Harbin')return 3;
   return -1;
 }
