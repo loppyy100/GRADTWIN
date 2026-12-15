@@ -114,5 +114,4 @@ export async function discoverRequest(request,env,transport=fetch){
   }
 }
 
-export const config = { runtime: "edge" };
 export default (request) => discoverRequest(request, process.env);

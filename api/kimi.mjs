@@ -131,5 +131,4 @@ export function gmailConfig(env){
   return response({clientId:/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)?id:''});
 }
 
-export const config = { runtime: "edge" };
 export default (request) => kimiRequest(request, process.env);

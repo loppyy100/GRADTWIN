@@ -25,5 +25,4 @@ export async function scanRequest(request){
   }finally{reading=false;}
 }
 
-export const config = { runtime: "edge" };
 export default (request) => scanRequest(request);
