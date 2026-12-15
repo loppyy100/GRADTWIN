@@ -1,0 +1,36 @@
+<div class="paper-stage" aria-hidden="true">
+  <svg class="stage-back" viewBox="0 0 640 400" fill="none">
+    <g stroke-linecap="round" stroke-width="4">
+      <path d="M66 217l23 4m-21 22 21-7M409 80l8-24m8 38 21-17" stroke="#fda16f"/>
+      <path d="M121 66l-9-13m307 134 16 4M319 348l11 15" stroke="#af9ee4"/>
+    </g>
+    <g fill="#f9cd86" class="paper-stars">
+      <path d="M72 133q14 0 14-21 0 21 14 21-14 0-14 21 0-21-14-21M473 141q19 0 19-27 0 27 19 27-19 0-19 27 0-27-19-27M553 53q9 0 9-13 0 13 9 13-9 0-9 13 0-13-9-13"/>
+      <circle cx="89" cy="318" r="4"/><circle cx="459" cy="208" r="4"/><circle cx="573" cy="189" r="3"/>
+    </g>
+    <ellipse cx="507" cy="367" rx="90" ry="12" fill="#130e21" opacity=".6"/>
+    <ellipse cx="258" cy="362" rx="113" ry="10" fill="#130e21" opacity=".55" id="paper-shadow"/>
+    <g class="basket">
+      <path d="M432 253H582L564 356H451Z" fill="#55496c"/>
+      <ellipse cx="507" cy="253" rx="75" ry="18" stroke="#beace9" stroke-width="6" fill="#211d30"/>
+    </g>
+  </svg>
+  <img id="notepage" class="notepage" width="720" height="840" alt="" src="data:image/svg+xml;base64,__PAPER__">
+  <canvas id="folded" width="1280" height="800"></canvas>
+  <svg class="stage-front" viewBox="0 0 640 400" fill="none">
+    <defs>
+      <linearGradient id="tin"><stop stop-color="#6f5d94"/><stop offset=".27" stop-color="#ad91d9"/><stop offset=".65" stop-color="#967eca"/><stop offset="1" stop-color="#695690"/></linearGradient>
+      <pattern id="weave" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 0 20 20M20 0 0 20" stroke="#432f5e" stroke-width="2" opacity=".48"/></pattern>
+      <path id="basketBody" d="M432 253Q507 282 582 253L564 356C559 373 455 373 450 356Z"/>
+    </defs>
+    <g class="basket">
+      <use href="#basketBody" fill="url(#tin)"/><use href="#basketBody" fill="url(#weave)"/>
+      <path d="M432 253C432 277 582 277 582 253" stroke="#cbaff4" stroke-width="9" stroke-linecap="round"/>
+      <path d="M451 355C457 371 556 371 563 355" stroke="#af98d9" stroke-linecap="round" stroke-width="7"/>
+      <path d="M505 286L515 299L531 300L521 314L523 330L507 324L492 333L491 316L480 304L496 300Z" fill="#ffd486" stroke="#fff1c8" stroke-width="3"/>
+    </g>
+    <g class="bin-pop" stroke="#ffcb8d" stroke-width="4.5" stroke-linecap="round">
+      <path d="M422 225l-22-17m45 3-6-24m155 41 22-16m-44-2 8-23"/>
+    </g>
+  </svg>
+</div>

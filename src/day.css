@@ -1,0 +1,62 @@
+/* Daylight. Keep the same layout, with a brighter desk and pastel stationery. */
+:root[data-theme=day]{
+  color-scheme:light;--scene:url("data:image/webp;base64,__DAY__");
+  --paper:#fcf9f6;--panel:#fff;--dark:#fffaf8;--ink:#362f44;--muted:#695f76;
+  --pine:#8b4568;--peach:#954668;--lilac:#75538d;--sky:#3f7088;
+  --line:#e4dce1;--soft:#f6eff6;--focus:#9e4e78;--seafoam:#257460;--butter:#9a501c;
+  --orchid:#d7c8ff;--chartreuse:#d9ebaf;--nectarine:#ffc9b3;
+}
+[data-theme=day]{
+  & .layout:not(.inside),& .inside{background:linear-gradient(145deg,#fffefd,#fdf7f5 75%,#f8f2f9)}
+  & .art::before{filter:blur(36px) brightness(1.04)}
+  & .splash{background:radial-gradient(ellipse,#fffefb,#f8e6ec)}
+  & .art .brand,& .brand,& .inside .utility .brand,& .splash .brand,& .art .promise,& .folio{color:var(--ink);text-shadow:0 1px 8px #fffe}
+  & .art .brand,& .art .promise{background:#fffaf4b5;border-radius:20px;padding:9px 16px}
+  & .inside .utility,& .page .card,& .result-card,& .bulletin,& .grade-strip,& .tutor-pad,& .feedback-grid>div{
+    background:#fffe;border-color:var(--line);box-shadow:0 4px 18px #5d354608
+  }
+  & .inside nav a,& .inside .side-foot button,& .inside .identity,& .inside .utility .open-menu,& .page h1,& .page .task time,& #forecast-result p{color:var(--ink);border-color:var(--line)}
+  & .inside nav a:hover,& .inside .side-foot button:hover,& .inside .identity:hover,& .pager button:hover:not(:disabled),& .week button:hover,& .later:hover,& .task-edit:hover,& .tick:hover{background:var(--soft);color:var(--peach);border-color:var(--line)}
+  & .inside nav a[aria-current],& .inside .utility :is(.brand[aria-current],.identity[aria-current],.open-menu.current-group),& .page-menu a[aria-current],& .inside .initial,& .close:hover,& .dynamic-goal,& .bubble.user{background:#fce5ea;color:#7a375b;border-color:#ecc9d5}
+  & .page .welcome{background:linear-gradient(105deg,#fff7ed,#faece7);border-color:#efdfd9}
+  & .page .welcome h2,& .welcome .eyebrow{color:#5d364d;text-shadow:0 1px 4px #fff}
+  & .welcome h2 svg{color:#c77624}
+  & #quick-chat,& #mode-form,& #chat-form,& .data-form :is(input,textarea,select),& .search-form input,& .control,& .control option,& .choice,& .page textarea,& #chat-text,& .forecast-row input[type=number],& #grade-term{
+    background-color:white;border-color:#d9ccd9;color:var(--ink);box-shadow:none
+  }
+  & input::placeholder,& .control input::placeholder,& .control select:invalid,& textarea::placeholder,& #mode-text::placeholder,& #quick-chat input::placeholder{color:#786b81}
+  & .choice:has(:checked),& .year-route button[aria-pressed=true],& .study-mode .session-length button[aria-pressed=true],& .mode-audio button[aria-pressed=true],& .switch button[aria-pressed=true],& .feed-tabs [aria-pressed=true]{
+    background:#eedff7;border-color:#ba97d8;color:#5a3777;box-shadow:none
+  }
+  & .primary,& .page .primary,& #quick-chat button,& .done .tick,& .progress .active .dot,& .choice:has(:checked) i{background:#91496e;color:white}
+  & .primary:hover,& .page .primary:hover,& #quick-chat button:hover{background:#733653}
+  & .error,& .modal-inner>p.error,& .page p.error,& .remove,& .possible span.loss,& .subject .needs-work,& .scores .low,& .grade-strip.warning>div:nth-child(2) b,& .mark-nudge strong{color:#a13f42}
+  & .primary.danger{background:#a13f42;color:white}
+  & .week button[aria-current],& .week button[aria-current] span{background:#ffd8cc;color:#5a2836}
+  & .week button[aria-current]{border-color:#edbcb7}
+  & .week .booked{background:#a34970}
+  & .page .task,& .result-card .row:last-child,& .gap-item,& .empty,& .tutor-pad .row,& .mode-prompts button,& .subject-bottom,& .pager button,& .tick{border-color:var(--line)}
+  & .page .task time,& .tutor-seal,& .bubble.user b,& .chat-card .suggest button:hover,& .study-focus,& .study-mode .row>span,& .mode-toggle svg{color:var(--peach)}
+  & .path-board{background:radial-gradient(#856d6126 .9px,transparent 1px) 0 0/13px 13px,#fffdfa;box-shadow:0 3px 12px #5d354608;border:1px solid var(--line)}
+  & #study-path li:nth-child(3){--block:#ffdfa8}
+  & #study-path li:nth-child(4){--block:#bde6d9}
+  & .step-link{border:1px solid #59466052;box-shadow:0 2px 0 #59466047}
+  & .fold-path{background:white;border-color:var(--line)}
+  & .feed-tabs button:not([aria-pressed=true]),& .mode-prompts button,& .mode-audio button:not([aria-pressed=true]),& .leave-mode,& .mode-toggle,& .more-feed,& .secondary,& .page .secondary,& .study-mode .session-actions .secondary,& .suggest button,& .goal-check:hover,& .year-route button:not([aria-pressed=true]){
+    background:var(--soft);color:var(--ink);border-color:var(--line)
+  }
+  & .mode-toggle:hover,& .secondary:hover,& .page .secondary:hover,& .suggest button:hover{background:#efdeed}
+  & .bubble:not(.user),& .gpa-stats>div,& .tip-list,& .search-loading,& .page .material.picked{background:#f6f3fc;color:var(--ink)}
+  & .page .bulletin.personal{background:#fff4ed}
+  & .page .bulletin.regional{background:#eff9f7}
+  & .year-route [aria-pressed=true] :is(span,small){color:#644376}
+  & .achieved .goal-check{color:white}
+  & .page .campus-hero h2,& .page .campus-hero small{color:white}
+  & dialog::backdrop{background:#46304c52}
+  & dialog:has(.tour-card)::backdrop{background:#46304c22}
+  & dialog:has(.study-mode){background:radial-gradient(ellipse at 22% 24%,#ffefd9,#fffaf7 40%,#f1e9fb);color:var(--ink)}
+  & dialog:has(.study-mode)::backdrop{background:#fffafaed}
+  & .mode-hello,& .mode-hello h4,& .study-mode #time-left{color:var(--ink)}
+  & .study-mode .mixer label,& .study-mode small{color:var(--muted)}
+  & #toast{background:#503652;color:white}
+}

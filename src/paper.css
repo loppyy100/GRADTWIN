@@ -1,0 +1,24 @@
+/* The two sides of the basket sandwich the moving sheet. */
+.splash{background:radial-gradient(#eac8dc12 .9px,transparent 1px) 0 0/16px 16px,radial-gradient(ellipse at 50% 40%,#4b3551,#1e1929 72%);transition:opacity .24s,visibility .24s}
+.paper-stage{width:min(670px,96vw,101svh);aspect-ratio:8/5;position:relative;margin:0 auto 10px;flex-shrink:0}
+.paper-stage>svg,.paper-stage canvas{position:absolute;width:100%;height:100%;inset:0;overflow:visible}
+.notepage{position:absolute;width:37.5%;height:70%;left:21.875%;top:10%;transform:rotate(-7deg);filter:drop-shadow(4px 8px 5px #1a0e2459)}
+#folded{visibility:hidden}
+.crumpling #folded{visibility:visible}
+.crumpling .notepage{visibility:hidden}
+.crumpling #paper-shadow{opacity:0;transition:opacity .32s}
+.paper-stars{animation:twinkle 1.4s ease-in-out infinite alternate}
+.bin-pop{opacity:0}
+.landed .basket{transform-origin:507px 363px;animation:thump .35s ease-out}
+.landed .bin-pop{animation:impact .35s ease-out;transform-origin:507px 262px}
+.splash .brand{font-size:clamp(1.8rem,3.5vw,2.3rem)}
+.splash #loadText{margin:12px 0 18px;font-size:.96rem;color:#e3d4e7}
+.skip-intro{position:absolute;right:clamp(12px,3vw,48px);bottom:clamp(12px,3vh,44px);padding:9px 13px;font-size:.85rem;border:1px solid #ffeaca55;border-radius:22px;color:#f2e6f3}
+.skip-intro:hover{background:var(--soft)}
+.splash.crumpling .track span{animation:none;width:100%}
+@keyframes twinkle{from{opacity:.6}to{opacity:1}}
+@keyframes thump{0%,100%{transform:none}36%{transform:scale(1.08,.85) rotate(3deg)}70%{transform:scale(.98,1.05) rotate(-2deg)}}
+@keyframes impact{0%{opacity:0;transform:scale(.65)}35%{opacity:1}100%{opacity:0;transform:scale(1.2)}}
+@media(max-height:440px){.paper-stage{width:85svh;margin:0}.splash .brand{font-size:1.35rem}.splash #loadText{margin:5px 0 9px}}
+@media(prefers-reduced-motion:reduce){.skip-intro{display:none}}
+

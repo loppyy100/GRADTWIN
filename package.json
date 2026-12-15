@@ -1,0 +1,18 @@
+{
+  "name": "gradtwin",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "postcss-selector-parser": "^7.1.1"
+  },
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "validate": "node scripts/validate-artifact.mjs",
+    "check:styles": "node scripts/check-styles.mjs",
+    "test": "node tests/gradtwin.test.mjs",
+    "start": "bash scripts/start.sh",
+    "setup": "bash scripts/setup.sh",
+    "demo": "GRADTWIN_DEMO=1 bash scripts/start.sh",
+    "status": "node --env-file-if-exists=.env.local scripts/status.mjs"
+  }
+}

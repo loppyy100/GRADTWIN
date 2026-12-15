@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#201c30">
+<meta name="referrer" content="no-referrer">
+<title>GradTwin · Student profile</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23201c30'/%3E%3Cpath fill='%23ffc897' d='M7 24 9 7 19 14Q24 12 29 14L39 7 41 24Q43 39 24 39T7 24'/%3E%3Cpath stroke='%23472b38' fill='none' stroke-width='3' d='M13 25q4 4 7 0m8 0q4 4 7 0'/%3E%3C/svg%3E">
+<style>__STYLE__</style>
+</head>
+<body>
+<template id="mark">
+  <svg aria-hidden="true" class="brand-icon" viewBox="0 0 54 48" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <path d="M9 26Q7 23 10 5Q11 1 21 11Q27 9 33 11Q44 1 44 6L46 23Q46 28 40 31H14Z" fill="#ffcb99"/>
+    <path d="M13 16l.5-6 4 4M37 14l4-4 .5 6" fill="#df8e7d"/>
+    <path d="M15 21q3 3 6 0m12 0q3 3 6 0M25.5 23h3l-1.5 1z" stroke="#402a39" stroke-width="2.1"/>
+    <path d="M3 28q14 0 24 6 10-6 24-6v13q-14 0-24 5-10-5-24-5Z" fill="#bdafe3" stroke="#251f33" stroke-width="2"/>
+    <path d="M7 27q12-1 20 5 8-6 20-5v11q-11 0-20 5-9-5-20-5Z" fill="#fff3de"/>
+    <path d="M27 33v9" stroke="#8c6484" stroke-width="1.5"/>
+    <g fill="#ffcb99" stroke="#603b41" stroke-width="1.35"><rect x="10" y="25" width="9" height="7" rx="3"/><rect x="35" y="25" width="9" height="7" rx="3"/></g>
+    <path fill="#ffd996" d="m49 6 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/>
+  </svg>
+  <span>GradTwin</span>
+</template>
+<main id="root" class="layout" inert>
+  <aside class="art" aria-label="GradTwin">
+    <div class="landscape" role="img" aria-label="A student with headphones studying with a hamster on the table and a tabby cat beside her."></div>
+    <div class="brand"></div>
+    <div class="promise">
+      <p>One page at a time.</p>
+      <div class="folio">From your first class to your first job</div>
+    </div>
+  </aside>
+  <section class="workspace" aria-label="GradTwin setup">
+    <div class="utility" id="utility"></div>
+    <div id="content"></div>
+  </section>
+</main>
+<div class="splash" id="splash">
+  __STAGE__
+  <div class="brand"></div>
+  <span id="loadText" role="status" aria-live="polite">Getting GradTwin ready…</span>
+  <div class="track"><span></span></div>
+  <button class="skip-intro" id="skip-intro" type="button" hidden>Skip intro</button>
+</div>
+<div role="status" id="toast" hidden></div>
+<dialog id="dialog" aria-labelledby="modal-title"></dialog>
+<noscript>Turn on JavaScript to set up your GradTwin profile.</noscript>
+<script type="text/plain" id="font-license">__LICENSE__</script>
+<script>__JS__</script>
+</body>
+</html>

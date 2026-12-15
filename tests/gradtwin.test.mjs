@@ -1,0 +1,1462 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import {DatabaseSync} from 'node:sqlite';
+import {runInNewContext,Script} from 'node:vm';
+import worker from '../dist/server/index.js';
+import {builtInCards} from '../src/discovery.js';
+import {localRequest,demoHosts} from '../server.mjs';
+const source = file=>readFileSync(file,'utf8');
+const shared = source('src/countries.js')+'\n'+source('src/model.js')+'\n'+source('src/work.js');
+const student = {
+  name:'Student Example',school:'Example University',country:'Ghana',age:'19',
+  major:'Computer Science',duration:'4',year:'2',goals:['career','people','events','resume'],role:'Engineer'
+};
+const site = 'https://gradtwin.example';
+const tests = new DatabaseSync(':memory:');
+tests.exec(source('drizzle/0000_students.sql'));
+const DB = {
+  prepare(sql){
+    const statement=tests.prepare(sql);
+    return {bind(...args){return {first:()=>statement.get(...args),run:()=>statement.run(...args)}}};
+  }
+};
+function send(id,method='GET',profile,origin=site,path='/api/profile') {
+  return worker.fetch(new Request(site+path,{
+    method, headers:{origin,...(id?{'oai-authenticated-user-id':id}:{}),'content-type':'application/json'},
+    body:profile===undefined?undefined:JSON.stringify(profile)
+  }),{DB});
+}
+function mapStorage(){
+  const map = new Map();
+  return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+}
+const web={TextEncoder,TextDecoder,crypto:globalThis.crypto,btoa,atob,URL,AbortSignal,structuredClone,FormData};
+const model=runInNewContext(shared+'\n;({checkStep,readProfile,countries})',web);
+
+test('Allows optional answers and enforces a current year in range',()=>{
+  assert.ok(model.countries.length>240);
+  assert.ok(model.readProfile({...student, age:'', goals:[],role:''}));
+  assert.ok(model.readProfile({...student,year:'1',duration:'1'}));
+  assert.ok(model.readProfile({...student,duration:'6',year:'5',name:'李明'}));
+  for(const invalid of [{name:'  '},{school:''},{major:''},{country:'unknown'},{age:'1.5'},{age:'-7'},{age:'121'},
+    {duration:'0'},{year:'0'},{year:'5'},{year:'2.5'},{goals:['other']},{goals:['plan','plan']}]) {
+    assert.equal(model.readProfile({...student,...invalid}),null);
+  }
+});
+
+test('Saved local profile can be unlocked, updated, and reopened',async()=>{
+  const localStorage=mapStorage();
+  const device=runInNewContext(shared+'\n'+source('src/device.js')+'\n;({saveDevice,deviceKey,openDevice,profileKey})',{...web,localStorage});
+  const session=await device.deviceKey('demo passphrase');
+  await device.saveDevice(student,session);
+  assert.doesNotMatch(localStorage.getItem(device.profileKey),/Student Example|demo passphrase|Ghana/);
+  await assert.rejects(device.openDevice('oops'));
+  const opened=await device.openDevice('demo passphrase');
+  assert.deepEqual(structuredClone(opened.profile),student);
+  await device.saveDevice({...student,school:'Another University'},opened.session);
+  assert.equal((await device.openDevice('demo passphrase')).profile.school,'Another University');
+});
+
+test('Hosted first login, save, edit, reload, per-account isolation and deletion',async()=>{
+  assert.equal((await send('')).status,401);
+  assert.equal((await send('','GET',undefined,site,'/')).status,302);
+  assert.equal((await (await send('one')).json()).profile,null);
+  assert.equal((await send('one','PUT',{...student,year:'5'})).status,400);
+  assert.equal((await send('one','PUT',student,'https://other.example')).status,403);
+  assert.equal((await send('one','PUT',{...student,another:'ignored'})).status,200);
+  assert.deepEqual((await (await send('one')).json()).profile,student);
+  assert.equal((await (await send('two')).json()).profile,null);
+  assert.equal((await send('two','PUT',{...student,year:'3'})).status,200);
+  assert.equal((await send('one','PUT',{...student,year:'4'})).status,200);
+  assert.equal((await (await send('one')).json()).profile.year,'4');
+  assert.equal((await send('one','DELETE')).status,200);
+  assert.equal((await (await send('one')).json()).profile,null);
+  assert.equal((await (await send('two')).json()).profile.year,'3');
+});
+
+const scriptContent = html=>html.match(/<script>([\s\S]*?)<\/script>/)[1];
+test('All builds embed both pets in the study scene, local fonts and executable scripts',async()=>{
+  const hosted=await (await send('one','GET',undefined,site,'/')).text();
+  const demo=source('GradTwin.html');
+  const preview=source('GradTwin-preview.html');
+  for (const html of [hosted,demo,preview]){
+    const illustration=readFileSync('assets/study-night.webp','base64');
+    assert.ok(html.includes('data:image/webp;base64,'+illustration));
+    assert.ok(html.includes('data:font/ttf;base64,'+readFileSync('assets/GrapeNuts-Regular.ttf','base64')));
+    assert.ok(html.includes('data:font/ttf;base64,'+readFileSync('assets/AdwaitaSans.ttf','base64')));
+    assert.ok(html.includes('SIL OPEN FONT LICENSE'));
+    assert.ok(!/__(NIGHT|HAND|FONT|STYLE|JS|PAGE)__|--academy:|--meander:/.test(html));
+    assert.doesNotThrow(()=>new Script(scriptContent(html)));
+  }
+  assert.ok(preview.includes('data-preview="sample"'));
+  assert.ok(!demo.includes('data-preview="sample"')&&!hosted.includes('data-preview="sample"'));
+  assert.doesNotMatch(hosted,/const profileKey/);
+  assert.match(demo,/const local = true/);
+});
+
+// A minimal DOM for exercising the actual bundled rendering functions without a network listener.
+function uiContext(webFetch,location,preview=false,AudioContext){
+  const nodes = new Map();
+  const events={};
+  class FormValues extends FormData {
+    constructor(form) { super(); for(const [k,v] of form.values) this.append(k,v); }
+  }
+  function node(key) {
+    if (!nodes.has(key)) nodes.set(key,{
+      innerHTML:'',hidden:false,textContent:'',dataset:{},classList:{remove(){},add(){}},
+      focus(){},scrollIntoView(){},addEventListener(){},showModal(){this.open=true;}, close(){this.open=false;},
+      querySelector:node,removeAttribute(){},setAttribute(){},append(){},replaceChildren(){}
+    });
+    return nodes.get(key);
+  }
+  const store=mapStorage();
+  const win={location,AudioContext,crypto:globalThis.crypto,scrollTo(){},addEventListener(){},localStorage:store};
+  if(location){
+    const change=(_,__,url)=>Object.assign(location,new URL(url,location.href).hash ? {hash:new URL(url,location.href).hash}:{pathname:url,hash:''});
+    win.history={pushState:change,replaceState:change};
+  }
+  const ctx={...web,Blob,events,fetch:webFetch,FormData:FormValues,localStorage:store,window:win,setInterval(){},
+    document:{documentElement:{dataset:{preview:preview?'sample':''}},querySelector:node,querySelectorAll:()=>[],addEventListener(k,fn){events[k]=fn;},getElementById:id=>node('#'+id)},
+    setTimeout:fn=>{queueMicrotask(fn);},clearTimeout(){}};
+  return runInNewContext(scriptContent(source(preview?'GradTwin-preview.html':'GradTwin.html')).replace(/boot\(\);\s*$/,'')+
+    '\n;({boot,events,navigate,room,loadFeed,showMap,tabbyPose,forecast,yearPlan,simulate:()=>scenario,interview:()=>practice,readFile:getMaterial,useFile,submitHomework,mailFiles,gmailMessage,reviewLetter,doc:document,win:window,tickSession,toggleRadio,submitChat,runPanel,searchCampus,sampleWorkspace,importProfile,store:localStorage,pageAction,saveTask,saveResume,rememberForm,profile:()=>profile,persisted:()=>saving,showStep,savePrompt,signIn,finish,storeLocal,unlock,clearProfile,'+
+    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos})',ctx);
+}
+
+test('Setup, optional guest path, and dashboard render the entered details',async()=>{
+  const ui=uiContext();
+  await ui.boot();
+  assert.match(ui.body.innerHTML,/Full name/);
+  assert.match(ui.body.innerHTML,/Country of study/);
+  assert.match(ui.body.innerHTML,/Age/);
+  ui.setDraft({...student,school:'Example <School>'});
+  ui.showStep(1);
+  assert.match(ui.body.innerHTML,/Example &lt;School&gt;/);
+  assert.match(ui.body.innerHTML,/value="2" selected>Year 2/);
+  assert.doesNotMatch(ui.body.innerHTML,/Year 5<\/option>/);
+  ui.showStep(2);
+  assert.match(ui.body.innerHTML,/Create my twin/);
+  await ui.finish();
+  assert.ok(ui.modal.open);
+  ui.modal.close();ui.guestMode();await ui.finish();
+  assert.match(ui.body.innerHTML,/Year 2 of 4/);
+  assert.match(ui.body.innerHTML,/From class to career/);
+  assert.match(ui.body.innerHTML,/Living Résumé/);
+  assert.doesNotMatch(ui.body.innerHTML,/card pathway|campus-note|focus-room/);
+  assert.doesNotMatch(ui.body.innerHTML,/<School>/);
+});
+test('Stored profile goes to sign-in, sign-in skips setup and deletion restores first login',async()=>{
+  const ui=uiContext();
+  await ui.boot();
+  ui.setDraft(student);
+  ui.savePrompt(true);
+  ui.el('#newPass').value=ui.el('#confirm').value='sample-testing-password';
+  await ui.storeLocal(ui.el('#save'));
+  assert.match(ui.body.innerHTML,/Hi, Student!/);
+  await ui.boot();
+  assert.match(ui.body.innerHTML,/Welcome back/);
+  ui.el('#pass').value='sample-testing-password';
+  await ui.unlock(ui.el('#unlock'));
+  assert.match(ui.body.innerHTML,/Year 2 of 4/);
+  await ui.clearProfile();
+  await ui.boot();
+  assert.match(ui.body.innerHTML,/Let’s get to know you/);
+});
+
+test('Submit, change, and back handlers preserve answers and reset out-of-range years',async()=>{
+  const ui=uiContext();
+  const submit=values=>{
+    const form=ui.el('#setup');
+    form.id='setup';
+    form.values=values;
+    ui.events.submit({target:form,preventDefault(){}});
+  };
+  const changeDuration=(value,previous)=>{
+    ui.el('#year').value=previous;
+    ui.events.change({target:{id:'duration',value}});
+  };
+  await ui.boot();
+  submit([['name','   '],['age','']]);
+  assert.match(ui.el('#name-error').textContent,/name/);
+  assert.match(ui.el('#country-error').textContent,/country/);
+  submit([['name','   Taylor   '],['age',''],['country','Ghana']]);
+  assert.match(ui.body.innerHTML,/University or college/);
+  changeDuration('4','');
+  assert.match(ui.el('#yearField').innerHTML,/Year 4/);
+  changeDuration('3','4');
+  assert.doesNotMatch(ui.el('#yearField').innerHTML,/Year 4/);
+  assert.match(ui.el('#yearField').innerHTML,/disabled selected>Year/);
+  submit([['school','Example University'],['major','Math'],['duration','3'],['year','3']]);
+  assert.match(ui.body.innerHTML,/Target career/);
+  const choices = [['goals','career'],['goals','resume'],['role','Data analyst']];
+  ui.el('#setup').values=choices;
+  ui.events.click({target:{closest:()=>({dataset:{action:'back'}})}});
+  assert.match(ui.body.innerHTML,/value="Math"/);
+  assert.match(ui.body.innerHTML,/value="3" selected>Year 3/);
+  submit([['school','Example University'],['major','Math'],['duration','3'],['year','3']]);
+  assert.match(ui.body.innerHTML,/value="resume" checked/);
+  assert.match(ui.body.innerHTML,/value="Data analyst"/);
+  submit(choices);
+  assert.equal(ui.modal.open,true);
+  ui.events.click({target:{closest:()=>({dataset:{action:'guest'}})}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(ui.body.innerHTML,/Hi, Taylor!/);
+  assert.match(ui.body.innerHTML,/Career Radar/);
+  assert.match(ui.body.innerHTML,/Living Résumé/);
+});
+
+const logic=runInNewContext(shared+'\n;({newWork,readProfile,readGrades,gradeStats,dayKey,shiftDay,buildSchedule,asCalendar,skillGaps,blindText})',{...web});
+const local='http://127.0.0.1:4173';
+const sampleEnv={KIMI_API_KEY:'example-test-only'};
+function localFetch(env,transport) {
+  return (path,init={})=>localRequest(new Request(new URL(path,local),{...init,headers:{origin:local,...init.headers}}),env,transport);
+}
+const modelReply=content=>Response.json({choices:[{message:{content}}]});
+async function signInGuest(ui){
+  await ui.boot();
+  ui.setDraft(student);
+  ui.guestMode();
+  await ui.finish();
+  click(ui,'skipTour');
+}
+
+test('All thirteen app URLs work on local and hosted handlers, and files outside the app are not served',async()=>{
+  for (const path of ['/home','/twin','/planner','/grades','/roadmap','/library','/interview','/career','/resume','/panel','/campus','/admissions','/profile']){
+    const [dev,hosted]=await Promise.all([localFetch({})(path),send('one','GET',undefined,site,path)]);
+    assert.equal(dev.status,200);
+    assert.equal(hosted.status,200);
+    assert.match(dev.headers.get('Content-Type'),/text\/html/);
+  }
+  assert.equal((await localFetch({})('/unknown')).status,404);
+});
+test('In-app links open different views on both file and HTTP URLs',async()=>{
+  for(const loc of [new URL('file:///demo/GradTwin.html'),new URL(local+'/home')]){
+    const ui=uiContext(localFetch({}),loc);
+    await signInGuest(ui);
+    const pages={twin:'Ask about a lecture',planner:'Coming up',grades:'GPA monitor',library:'Learning Library',roadmap:'Road to graduation',interview:'Interview Prep',career:'Compare a job posting',resume:'Build your résumé',panel:'Five independent reviewers',campus:'Curated picks',profile:'Student details',home:'Today’s plan'};
+    for(const [page,copy] of Object.entries(pages)){
+      ui.events.click({target:{closest:()=>({dataset:{action:'nav',key:page}})},preventDefault(){}});
+      assert.ok(ui.body.innerHTML.includes(copy),page);
+      assert.equal(loc.protocol==='file:'?loc.hash:loc.pathname,(loc.protocol==='file:'?'#':'')+'/'+page);
+    }
+  }
+});
+test('Recurring classes, calendar reminders and skill comparisons use saved information',()=>{
+  const work=logic.newWork();
+  work.tasks=logic.buildSchedule({title:'AI, lab',kind:'Class',count:4,remind:15,date:'2026-12-22',time:'13:40'});
+  assert.equal(work.tasks.length,4);
+  assert.equal(work.tasks[3].when,'2027-01-12T13:40');
+  assert.match(logic.asCalendar(work.tasks[1]),/TRIGGER:-PT15M/);
+  assert.match(logic.asCalendar(work.tasks[1]),/SUMMARY:AI\\, lab/);
+  work.skills='Python, Git, JavaScript';
+  work.projects='Built a SQL dashboard using C++.';
+  work.job='Python and SQL. Java, JavaScript, C++, TensorFlow, 数据结构';
+  const terms=logic.skillGaps(work);
+  assert.deepEqual(Array.from(terms.present),['Python','JavaScript','C++','SQL']);
+  assert.deepEqual(Array.from(terms.missing),['Java','TensorFlow','数据结构']);
+  assert.ok(logic.readProfile({...student,work}));
+  work.tasks[1].when='not-a-date';
+  assert.equal(logic.readProfile({...student,work}),null);
+});
+test('Kimi requests use the selected platform and return useful key and rate limit errors',async()=>{
+  const get=localFetch(sampleEnv);
+  assert.deepEqual(await (await get('/api/kimi')).json(),{configured:true,region:'cn',model:'kimi-k2.6'});
+  const msg={context:'study',messages:[{role:'user',content:'How do I review linear algebra?'}]};
+  const request={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(msg)};
+  assert.equal((await localFetch({})('/api/kimi',request)).status,503);
+  for(const [region,host] of [['cn','api.moonshot.cn'],['global','api.moonshot.ai']]){
+    let url,body;
+    const res=await localFetch({...sampleEnv,KIMI_REGION:region},async(address,init)=>{
+      url=address;body=JSON.parse(init.body);
+      return modelReply('Review vectors first.');
+    })('/api/kimi',request);
+    assert.equal(url,'https://'+host+'/v1/chat/completions');
+    assert.deepEqual(body.thinking,{type:'disabled'});
+    assert.equal((await res.json()).text,'Review vectors first.');
+  }
+  const limited=await localFetch(sampleEnv,async()=>new Response('limited',{status:429}))('/api/kimi',request);
+  assert.equal(limited.status,429);
+  assert.match((await limited.json()).error,/quota/);
+});
+test('A multi-turn chat remembers prior answers, excludes profile identity, and renders plain text',async()=>{
+  const requests=[];
+  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+    requests.push(JSON.parse(init.body));
+    return modelReply('Review 2 < 5 and **practice**.');
+  }),new URL(local+'/twin'));
+  await signInGuest(ui);
+  await ui.submitChat('Give me a study plan.');
+  await ui.submitChat('Can you make it shorter?');
+  assert.equal(requests.length,2);
+  const thread=requests[1].messages;
+  assert.match(thread[0].content,/^You are TOBULUS,/);
+  assert.match(ui.el('#utility').innerHTML,/TOBULUS/);
+  assert.match(ui.body.innerHTML,/<b>TOBULUS<\/b>/);
+  assert.doesNotMatch(ui.body.innerHTML,/Kimi/);
+  assert.equal(thread[2].content,'Review 2 < 5 and **practice**.');
+  assert.equal(thread[3].content,'Can you make it shorter?');
+  assert.match(thread[1].content,/Computer Science/);
+  assert.doesNotMatch(thread[1].content,/Example University|Student Example/);
+  assert.match(ui.body.innerHTML,/2 &lt; 5 and <strong>practice/);
+  assert.equal(ui.profile().work.messages.length,4);
+});
+test('Blind Panel sends separate briefs and the reviewed document, with no chat or previous evaluations',async()=>{
+  const requests=[];
+  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+    const body=JSON.parse(init.body);
+    requests.push(body.messages);
+    return modelReply('78\nStrength: clear.\nGap: result.\nNext step: add an outcome.');
+  }),new URL(local+'/panel'));
+  await signInGuest(ui);
+  const work=ui.profile().work;
+  work.skills='Python';
+  work.projects='Student Example at Example University, student@example.net and https://example.net';
+  const evidence=logic.blindText(ui.profile());
+  assert.doesNotMatch(evidence,/Student Example|Example University|example.net/);
+  await ui.runPanel(evidence);
+  assert.equal(requests.length,5);
+  assert.equal(new Set(requests.map(m=>m[0].content)).size,5);
+  for(const m of requests){
+    assert.equal(m.length,2);
+    assert.equal(m[1].content,evidence);
+  }
+  assert.equal(Object.keys(work.reviews).length,5);
+  assert.match(ui.body.innerHTML,/78<small>\/100/);
+  ui.navigate('resume');
+  ui.rememberForm({form:{id:'resume-form',values:[['skills','Python, SQL']]}});
+  ui.saveResume();
+  assert.equal(Object.keys(work.reviews).length,0);
+});
+test('An encrypted profile keeps cards, large chats and edited tasks across sign-out',async()=>{
+  const ui=uiContext();
+  await ui.boot();
+  ui.setDraft(student);ui.savePrompt(true);
+  ui.el('#newPass').value=ui.el('#confirm').value='local-testing-password';
+  await ui.storeLocal(ui.el('#save'));
+  const work=ui.profile().work;
+  work.messages=Array.from({length:12},(_,i)=>({role:i%2?'assistant':'user',content:'学生'.repeat(3500)}));
+  work.cards.push(['What is a vertex?','A point in a graph.']);
+  ui.navigate('planner');
+  ui.saveTask({dataset:{},values:[['title','AI lab'],['kind','Class'],['date','2027-01-05'],['time','09:00'],['repeat','4'],['remind','10']]});
+  ui.pageAction('complete',{dataset:{id:work.tasks[0].id}});
+  await ui.persisted();
+  ui.signIn();ui.el('#pass').value='local-testing-password';
+  await ui.unlock(ui.el('#unlock'));
+  assert.equal(ui.profile().work.messages[0].content.length,7000);
+  assert.equal(ui.profile().work.cards[0][1],'A point in a graph.');
+  assert.equal(ui.profile().work.tasks[0].done,true);
+  assert.equal(ui.profile().work.tasks.length,4);
+});
+
+const searchEnv={...sampleEnv,TAVILY_API_KEY:'example-tavily-value'};
+const discoveryQuery={kind:'events',school:'Harbin Institute of Technology',country:'China',topic:'AI'};
+const postSearch=async(env,input,transport)=>{
+  const res=await localFetch(env,transport)('/api/discover',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
+  assert.equal(res.status,200);
+  return res.json();
+};
+const tavilyExample=()=>Response.json({results:[
+  {url:'https://campus.example/events',title:'Student meetings',content:'Campus AI workshop Fridays at 3pm in the library.'},
+  {url:'',title:'No reference',content:'Skip.'}
+]});
+const cardExample={name:'AI Workshop',description:'Learn together.',time:'Fridays at 3 pm',location:'Library',sourceId:1};
+test('Tavily precedes Kimi and the model cannot choose a different source link',async()=>{
+  for(const kind of ['events','groups','jobs','admissions']){
+    const requests=[];
+    const payload=await postSearch(searchEnv,{...discoveryQuery,kind,name:'Private name',age:'88'},async(url,init)=>{
+      requests.push({url,body:JSON.parse(init.body)});
+      if(requests.length===1)return tavilyExample();
+      return modelReply(JSON.stringify({cards:[{...cardExample,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
+    });
+    assert.equal(requests.length,2);
+    assert.equal(requests[0].url,'https://api.tavily.com/search');
+    assert.match(requests[0].body.query,/China AI/);
+    if(kind!=='jobs')assert.match(requests[0].body.query,/Harbin/);
+    assert.ok(requests[1].url.endsWith('/v1/chat/completions'));
+    assert.doesNotMatch(JSON.stringify(requests),/Private name|88/);
+    assert.equal(payload.mode,'live');
+    assert.equal(payload.cards.length,1);
+    assert.equal(payload.cards[0].url,'https://campus.example/events');
+    assert.equal(payload.cards[0].time,'Fridays at 3 pm');
+  }
+});
+
+test('Missing keys, failed or empty searches and malformed model output all show built-in results',async()=>{
+  const failed=async()=>new Response(null,{status:500});
+  for(const env of [{},sampleEnv,{TAVILY_API_KEY:'example'}]){
+    let calls=0;
+    const result=await postSearch(env,discoveryQuery,()=>{calls++;return failed();});
+    assert.equal(calls,0);assert.equal(result.mode,'curated');
+  }
+  for(const transport of [
+    failed,async()=>{throw new Error('Offline');},async()=>Response.json({results:[]}),
+    async url=>url.includes('tavily')?tavilyExample():failed(),
+    async url=>url.includes('tavily')?tavilyExample():modelReply('invalid'),
+    async url=>url.includes('tavily')?tavilyExample():modelReply('{"cards":[]}')
+  ]){
+    const data=await postSearch(searchEnv,discoveryQuery,transport);
+    assert.equal(data.mode,'curated');
+    assert.equal(data.cards[0].name,'AI and Robotics Entrepreneurs Gathering');
+  }
+  for(const kind of ['groups','events','jobs']){
+    for(const school of ['Example School','Harbin Institute of Technology']){
+      const items=builtInCards(kind,school);
+      assert.ok(items.length>=2);
+      assert.ok(items.every(c=>c.name&&c.time&&c.location&&c.description&&c.url.startsWith('https://')));
+    }
+  }
+});
+
+test('Judge mode runs without a personal profile or key and displays a loading state with in-app results',async()=>{
+  const ui=uiContext(localFetch(searchEnv,async url=>url.includes('tavily')?tavilyExample():modelReply(JSON.stringify({cards:[cardExample]}))),new URL(local+'/home'));
+  await ui.boot();
+  assert.match(ui.el('#utility').innerHTML,/Try demo/);
+  ui.sampleWorkspace();
+  assert.match(ui.body.innerHTML,/Sample workspace/);
+  assert.doesNotMatch(ui.body.innerHTML,/google\.com\/search|bing\.com\/search/);
+  const pending=ui.searchCampus('groups','AI');
+  assert.match(ui.body.innerHTML,/Searching for student groups/);
+  await pending;
+  const html=ui.el('#search-results').innerHTML;
+  for(const term of ['AI Workshop','Learn together','Fridays at 3 pm','Library','https://campus.example/events'])assert.ok(html.includes(term),term);
+  assert.equal(ui.store.getItem('gradtwin.profile.v1'),null);
+  const file=uiContext(undefined,new URL('file:///demo/GradTwin.html'));
+  await file.boot();file.sampleWorkspace();await file.searchCampus('events','');
+  assert.match(file.el('#search-results').innerHTML,/Curated picks/);
+});
+test('Encrypted transfer opens an original profile on the local server without posting it',async()=>{
+  const sourceUI=uiContext();
+  await sourceUI.boot();sourceUI.setDraft(student);sourceUI.savePrompt(true);
+  sourceUI.el('#newPass').value=sourceUI.el('#confirm').value='demo backup pass';
+  await sourceUI.storeLocal(sourceUI.el('#save'));
+  const raw=sourceUI.store.getItem('gradtwin.profile.v1');
+  const ui=uiContext();
+  await ui.boot();
+  ui.el('#imported').files=[{size:raw.length,text:async()=>raw}];
+  ui.el('#import-password').value='demo backup pass';
+  await ui.importProfile(ui.el('#import-form'));
+  assert.equal(ui.profile().name,student.name);
+  assert.match(ui.body.innerHTML,/Today’s plan/);
+});
+test('Judge invites target local network interfaces and omit loopback and public addresses',()=>{
+  const addresses=['127.0.0.1','10.1.2.3','192.168.1.4','172.17.1.2','203.0.113.72'];
+  const hosts=demoHosts(4173,{sample:addresses.map(address=>({address,family:'IPv4'}))});
+  assert.deepEqual(hosts,['10.1.2.3:4173','192.168.1.4:4173','172.17.1.2:4173']);
+});
+
+function click(ui,action,props={}) {
+  ui.events.click({target:{closest:()=>({dataset:{action,...props}})},preventDefault(){}});
+}
+async function openPreview(){
+  const ui=uiContext(undefined,new URL('file:///demo/GradTwin-preview.html'),true);
+  await ui.boot();
+  return ui;
+}
+test('Offline panel examples lead to the chosen task and local interview without adding scores',async()=>{
+  const ui=await openPreview();
+  ui.navigate('panel');
+  const work=ui.profile().work;
+  assert.match(ui.body.innerHTML,/View example reviews/);
+  click(ui,'panelExamples');
+  assert.match(ui.body.innerHTML,/prewritten/);
+  assert.equal(ui.body.innerHTML.match(/Practice this gap/g).length,5);
+  assert.doesNotMatch(ui.body.innerHTML,/\/100/);
+  click(ui,'follow',{id:'technical'});
+  assert.match(ui.modal.innerHTML,/Test three routes by hand/);
+  click(ui,'close');
+  click(ui,'practiceGap',{id:'technical'});
+  const brief=ui.interview().draft;
+  assert.match(brief,/^Selected gap\nHow did you check that each route was shortest\?/);
+  assert.doesNotMatch(brief,/Test three routes|Alex Chen|user feedback/);
+  await submitPanel(ui,'interview-form',{brief});
+  assert.equal(ui.interview().questions[0],'How did you check that each route was shortest?');
+  assert.match(ui.body.innerHTML,/LOCAL PRACTICE/);
+  assert.equal(Object.keys(work.reviews).length,0);
+  ui.navigate('home');
+  assert.doesNotMatch(ui.body.innerHTML,/\/100 average/);
+  ui.navigate('panel');
+  click(ui,'panelExamples');
+  assert.doesNotMatch(ui.body.innerHTML,/Practice this gap/);
+});
+test('Example feedback is exclusive to unmodified sample evidence and never shown on a guest profile',async()=>{
+  const ui=await openPreview();
+  ui.navigate('panel');click(ui,'panelExamples');
+  click(ui,'practiceGap',{id:'technical'});
+  ui.navigate('resume');
+  ui.rememberForm({form:{id:'resume-form',values:[['projects','An unrelated project']]}});
+  ui.saveResume();ui.navigate('panel');click(ui,'panelExamples');
+  assert.doesNotMatch(ui.body.innerHTML,/panelExamples|Test three routes|Practice this gap/);
+  assert.equal(ui.interview(),null);
+  ui.sampleWorkspace();ui.navigate('panel');click(ui,'panelExamples');
+  ui.navigate('career');
+  ui.el('#role-input').value='Engineer';ui.el('#job-text').value='Job description';
+  submitPanel(ui,'job-form',{});ui.navigate('panel');
+  assert.doesNotMatch(ui.body.innerHTML,/panelExamples|Test three routes|Practice this gap/);
+  click(ui,'out');
+  await signInGuest(ui);ui.navigate('panel');
+  assert.doesNotMatch(ui.body.innerHTML,/panelExamples|Example feedback/);
+});
+test('Starting real panel requests exits the examples and keeps provider feedback separate',async()=>{
+  let requests=0;
+  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+    requests++;
+    assert.doesNotMatch(init.body,/Test three routes|prewritten/);
+    return modelReply('81\nStrength: Useful app.\nGap: Explain weights.\nNext step: Document weights.');
+  }),new URL(local+'/panel'));
+  await ui.boot();ui.sampleWorkspace();click(ui,'panelExamples');
+  assert.match(ui.body.innerHTML,/Example feedback/);
+  assert.equal(requests,0);
+  await ui.runPanel(logic.blindText(ui.profile()));
+  assert.equal(requests,5);
+  assert.match(ui.body.innerHTML,/81<small>\/100/);
+  assert.doesNotMatch(ui.body.innerHTML,/panelExamples|prewritten|Test three routes/);
+  click(ui,'follow',{id:'technical'});
+  assert.match(ui.modal.innerHTML,/Document weights/);
+});
+test('Study desk preview starts with a sample and synchronizes the selected day with Planner',async()=>{
+  const ui=await openPreview();
+  assert.match(ui.body.innerHTML,/My study desk/);
+  assert.match(ui.body.innerHTML,/Sample workspace/);
+  assert.match(ui.body.innerHTML,/Machine learning lecture/);
+  const agenda=ui.el('#home-agenda');
+  const [lecture,,,seminar]=ui.profile().work.tasks;
+  click(ui,'complete',{id:lecture.id});
+  assert.equal(lecture.done,true);
+  assert.match(agenda.innerHTML,/1 of 3 complete/);
+  click(ui,'next');
+  assert.match(agenda.innerHTML,/Your schedule is clear/);
+  click(ui,'previous');
+  assert.match(agenda.innerHTML,/1 of 3 complete/);
+  const day=seminar.when.slice(0,10);
+  click(ui,'day',{day});
+  assert.match(agenda.innerHTML,/Data structures seminar/);
+  click(ui,'add');
+  assert.ok(ui.modal.innerHTML.includes('value="'+day+'"'));
+  click(ui,'close');
+  click(ui,'nav',{key:'planner'});
+  assert.match(ui.body.innerHTML,/Data structures seminar/);
+  click(ui,'today');
+  assert.match(ui.body.innerHTML,/task done/);
+  assert.equal(ui.store.getItem('gradtwin.profile.v1'),null);
+});
+test('Flashcards flip, wrap around, switch decks and prepare a TOBULUS draft without sending',async()=>{
+  const ui=await openPreview();
+  assert.match(ui.body.innerHTML,/What is overfitting/);
+  const section=ui.el('#review-deck');
+  click(ui,'cardFlip');
+  assert.match(section.innerHTML,/performs poorly on new examples/);
+  click(ui,'cardPrev');
+  assert.match(section.innerHTML,/Question · 5 \/ 5/);
+  click(ui,'cardNext');
+  assert.match(section.innerHTML,/What is overfitting/);
+  ui.events.change({target:{id:'deck-selector',value:'study'}});
+  assert.match(section.innerHTML,/What is active recall/);
+  click(ui,'cardAsk');
+  assert.match(ui.body.innerHTML,/Quiz me on the idea in this flashcard/);
+  assert.match(ui.body.innerHTML,/Question: What is active recall/);
+  assert.equal(ui.profile().work.messages.length,0);
+});
+test('A user can create, edit and remove personal flashcards without altering course cards',async()=>{
+  const ui=await openPreview();
+  const submit=(edit,q,a)=>ui.events.submit({preventDefault(){},target:{
+    id:'card-form',dataset:{edit:String(edit)},values:[['question',q],['answer',a]]}});
+  const section=ui.el('#review-deck');
+  click(ui,'cardNew');
+  assert.match(ui.modal.innerHTML,/New flashcard/);
+  submit(false,'  Graphs <A>  ','Vertices');
+  assert.match(section.innerHTML,/Graphs &lt;A&gt;/);
+  click(ui,'cardEdit');
+  assert.match(ui.modal.innerHTML,/Vertices/);
+  submit(true,'Graphs','Edges');
+  assert.equal(ui.profile().work.cards.length,1);
+  click(ui,'cardFlip');
+  assert.match(section.innerHTML,/Edges/);
+  click(ui,'cardEdit');
+  click(ui,'cardDelete');
+  assert.match(ui.modal.innerHTML,/Delete this flashcard/);
+  click(ui,'cardRemove');
+  assert.equal(ui.profile().work.cards.length,0);
+  assert.match(section.innerHTML,/What is overfitting/);
+});
+test('Earlier profiles gain an empty personal deck and imported cards are validated',()=>{
+  const work=logic.newWork();
+  delete work.cards;
+  assert.equal(logic.readProfile({...student,work}).work.cards.length,0);
+  for(const cards of [[['','empty']], [['why?','a'.repeat(501)]], [['only a question']], [['q','a','extra']], Array(301).fill(['q','a'])]){
+    assert.equal(logic.readProfile({...student,work:{...work,cards}}),null);
+  }
+});
+
+test('Grouped navigation keeps profile and status personal and splits mobile destinations between tabs and Menu',async()=>{
+  const ui=await openPreview();
+  const navigation=()=>ui.el('#utility').innerHTML;
+  const keys=html=>Array.from(html.matchAll(/data-key="(\w+)"/g),match=>match[1]);
+  const desktop=navigation().split('<nav class="mobile-tabs"')[0];
+  const tabs=navigation().split('<nav class="mobile-tabs"')[1];
+  assert.deepEqual(keys(desktop),['twin','home','planner','grades','library','roadmap','career','resume','panel','interview','admissions','campus','profile']);
+  assert.deepEqual(Array.from(desktop.matchAll(/class="nav-heading">([^<]+)/g),m=>m[1]),['My Study Desk','Career Prep','Campus Life']);
+  assert.match(desktop,/Alex<small>My profile<\/small>[^]*TOBULUS preview/);
+  assert.deepEqual(keys(tabs),['home','planner','roadmap','career','profile']);
+  assert.match(tabs,/data-key="home" aria-current="page"/);
+  ui.navigate('admissions');
+  click(ui,'menu');
+  assert.ok(ui.modal.open);
+  assert.deepEqual(keys(ui.modal.innerHTML),['twin','grades','library','resume','panel','interview','admissions','campus']);
+  assert.match(ui.modal.innerHTML,/data-key="admissions" aria-current="page"/);
+  assert.equal(new Set([...keys(tabs),...keys(ui.modal.innerHTML)]).size,13);
+  click(ui,'nav',{key:'twin'});
+  assert.equal(ui.modal.open,false);
+  assert.match(ui.body.innerHTML,/TOBULUS preview/);
+  click(ui,'aiHelp');
+  assert.match(ui.modal.innerHTML,/Open local GradTwin/);
+  assert.doesNotMatch(ui.modal.innerHTML,/npm run setup/);
+});
+
+test('The local server returns the current study room and paper loader on every page',async()=>{
+  const res=await localFetch({})('/home');
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  const html=await res.text();
+  assert.ok(html===source('GradTwin.html'));
+  assert.ok(html.includes('data:image/svg+xml;base64,'+readFileSync('assets/desk-paper.svg','base64')));
+  assert.ok(html.includes('id="folded"'));
+  assert.ok(html.includes('Replay paper intro'));
+  assert.ok(!html.includes('__PAPER__'));
+});
+test('The connected study path links all five steps and reflects changes made to the agenda',async()=>{
+  const ui=await openPreview();
+  const board=ui.body.innerHTML.split('<ol id="study-path"')[1].split('</ol>')[0];
+  for(const key of ['planner','twin','career','resume','panel']){
+    assert.ok(board.includes('href="#/'+key+'"'));
+    assert.ok(board.includes('id="status-'+key+'"'));
+  }
+  assert.match(board,/3 of 3 left/);
+  assert.match(board,/4 of 5 sections/);
+  click(ui,'complete',{id:ui.profile().work.tasks[0].id});
+  assert.equal(ui.el('#status-planner').textContent,'2 of 3 left');
+  ui.pageAction('foldPath',ui.el('.fold-path'));
+  assert.equal(ui.el('#study-path').hidden,true);
+  ui.navigate('planner');ui.navigate('home');
+  assert.match(ui.body.innerHTML,/<ol id="study-path" hidden>/);
+  ui.pageAction('foldPath',ui.el('.fold-path'));
+  assert.equal(ui.el('#study-path').hidden,false);
+});
+test('One study timer survives navigation, logs once on completion and resets on logout',async()=>{
+  const ui=await openPreview();
+  assert.equal(ui.room.playing,false);
+  assert.doesNotMatch(ui.body.innerHTML,/data-action="room"/);
+  click(ui,'studyMode');
+  assert.match(ui.modal.innerHTML,/Lo-fi hip-hop/);
+  click(ui,'duration',{minutes:'5'});
+  assert.equal(ui.el('#time-left').textContent,'05:00');
+  click(ui,'timer');
+  const until=ui.room.until;
+  click(ui,'duration',{minutes:'50'});
+  assert.equal(ui.room.duration,300);
+  click(ui,'close');ui.navigate('resume');
+  ui.tickSession(until-1000);
+  assert.equal(ui.el('#room-label').textContent,'00:01');
+  ui.tickSession(until+2);
+  assert.equal(ui.room.seconds,0);
+  assert.equal(ui.room.until,0);
+  assert.equal(ui.profile().work.studyLog[0].seconds,300);
+  assert.equal(ui.profile().work.pin,'seed');
+  click(ui,'studyMode');click(ui,'timer');click(ui,'timer');
+  assert.equal(ui.room.until,0);
+  click(ui,'stopTimer');assert.equal(ui.room.seconds,300);
+  assert.equal(ui.profile().work.studyLog.length,1);
+  click(ui,'close');click(ui,'out');
+  assert.equal(ui.room.duration,1500);
+});
+test('The lo-fi score and rain produce independent audio only after play and stop on sign-out',async()=>{
+  const sources=[],gains=[];
+  let closed=false,paused=false;
+  class TestAudio {
+    createBuffer(n,length,rate){
+      const samples=new Float32Array(length);
+      return {getChannelData(){return samples},rate};
+    }
+    createBufferSource(){
+      return {connect(){},start(){sources.push(this.buffer.getChannelData(0))}};
+    }
+    createGain(){
+      const gain={value:0,setTargetAtTime(value){this.value=value}};
+      gains.push(gain);
+      return {gain,connect(){}};
+    }
+    async suspend(){paused=true;}
+    async resume(){paused=false;}
+    async close(){closed=true;}
+  }
+  const ui=uiContext(undefined,new URL('file:///GradTwin-preview.html'),true,TestAudio);
+  await ui.boot();
+  assert.equal(sources.length,0);
+  await ui.toggleRadio();
+  assert.equal(sources.length,2);
+  for(const track of sources){
+    assert.ok(track.some(x=>Math.abs(x)>.1));
+    assert.ok(track.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+  }
+  ui.events.input({target:{id:'music-level',value:'20'}});
+  ui.events.input({target:{id:'rain-level',value:'0'}});
+  assert.deepEqual(gains.map(g=>g.value),[.2,0]);
+  await ui.toggleRadio();assert.ok(paused);
+  await ui.toggleRadio();assert.equal(sources.length,2);
+  click(ui,'out');assert.ok(closed);
+});
+test('The paper folds into a ball and descends through the basket opening',()=>{
+  const motion=runInNewContext(source('src/paper.js')+'\n;({paperMesh,paperPose,paperFacets,paperTiming})',{Math});
+  const mesh=motion.paperMesh(),times=motion.paperTiming;
+  const width=ms=>{
+    const xs=motion.paperFacets(mesh,ms).flatMap(f=>[f.a.x,f.b.x,f.c.x]);
+    return Math.max(...xs)-Math.min(...xs);
+  };
+  assert.ok(width(0)>230&&width(times.crush)<80);
+  assert.ok(motion.paperPose(times.crush+times.flight*.4).y<100);
+  const impact=motion.paperPose(times.impact);
+  assert.ok(impact.x>466&&impact.x<543&&impact.y>=250&&impact.y<280);
+  const end=motion.paperPose(times.end);
+  assert.equal(end.x,507);assert.equal(end.y,325);
+  for(let ms=0;ms<times.end;ms+=25){
+    for(const face of motion.paperFacets(mesh,ms)){
+      assert.ok(Number.isFinite(face.shade)&&Number.isFinite(face.depth));
+      assert.ok(face.a.x>0&&face.a.x<640&&face.a.y>0&&face.a.y<400);
+    }
+  }
+});
+
+
+function submitPanel(ui,id,values,dataset={}){
+  const form=ui.el('#'+id);
+  Object.assign(form,{id,values:Object.entries(values),dataset:{index:'',result:'',...dataset}});
+  return ui.events.submit({target:form,preventDefault(){}});
+}
+test('GPA is credit weighted, keeps a zero distinct from pending and uses the latest score per topic',()=>{
+  const work=logic.newWork(),g=work.grades;
+  assert.equal(logic.gradeStats(g).confirmed,null);
+  assert.equal(logic.gradeStats(g).projected,null);
+  g.prior=3.6;g.priorCredits=10;
+  const c={name:'Stats',term:'Year 2',credits:2,points:0,final:true,tests:[]};
+  g.subjects.push(c,{...c,name:'Writing',points:null,credits:0},
+    {...c,name:'ML',points:3.8,credits:3,final:false,tests:[
+      {date:'2026-02-01',topic:'Bias',score:50},{date:'2026-02-08',topic:'bias',score:80},
+      {date:'2026-02-02',topic:'Variance',score:60}
+    ]},{...c,name:'Algebra',credits:2,points:null,final:false});
+  const s=logic.gradeStats(logic.readGrades(g));
+  assert.equal(s.confirmed,3);
+  assert.equal(s.projected,(36+3*3.8)/15);
+  assert.equal(s.unrated,2);
+  assert.equal(s.ongoing,5);
+  assert.equal(s.required,4.7);
+  assert.equal(s.alerts.length,1);
+  assert.equal(s.alerts[0].weak.length,1);
+  assert.equal(s.alerts[0].weak[0].topic,'Variance');
+  for(const change of [{points:4.1},{points:null},{credits:-1},{tests:[{topic:'X',date:'2026-02-31',score:5}]}]){
+    assert.equal(logic.readGrades({...g,subjects:[{...c,...change}]}),null);
+  }
+  const old=logic.newWork();delete old.grades;delete old.region;delete old.daily;
+  assert.deepEqual(structuredClone(logic.readProfile({...student,work:old}).work),structuredClone(logic.newWork()));
+});
+test('Grades and feed settings survive encrypted save and hosted profile round trips',async()=>{
+  const ui=uiContext();
+  await ui.boot();ui.setDraft(student);ui.savePrompt(true);
+  ui.el('#newPass').value=ui.el('#confirm').value='grade-test-passphrase';
+  await ui.storeLocal(ui.el('#save'));
+  click(ui,'feedSettings');
+  submitPanel(ui,'feed-form',{region:'Accra'});
+  click(ui,'nav',{key:'grades'});
+  click(ui,'gradeSettings');
+  submitPanel(ui,'grade-form',{scale:'5',prior:'4.0',priorCredits:'20',target:'4.3',threshold:'70'},{kind:'settings'});
+  click(ui,'subjectNew');
+  submitPanel(ui,'grade-form',{name:'Topology',term:'Semester 3',credits:'3',points:'',status:'current'},{kind:'subject'});
+  click(ui,'testNew',{index:'0'});
+  submitPanel(ui,'grade-form',{topic:'Open sets',score:'66',date:logic.dayKey(),estimate:'3.4'},{kind:'result',index:'0'});
+  assert.match(ui.body.innerHTML,/Open sets · 66%/);
+  assert.match(ui.body.innerHTML,/3\.92/);
+  await ui.persisted();
+  assert.doesNotMatch(ui.store.getItem('gradtwin.profile.v1'),/Topology|Accra|Open sets/);
+  click(ui,'out');
+  ui.el('#pass').value='grade-test-passphrase';
+  await ui.unlock(ui.el('#unlock'));
+  const saved=ui.profile();
+  assert.equal(saved.work.grades.scale,5);
+  assert.equal(saved.work.region,'Accra');assert.equal(saved.work.daily,false);
+  assert.equal(saved.work.grades.subjects[0].tests[0].score,66);
+  assert.equal((await send('grade-storage','PUT',saved)).status,200);
+  assert.deepEqual((await (await send('grade-storage')).json()).profile,structuredClone(saved));
+  click(ui,'nav',{key:'grades'});
+  click(ui,'testNew',{index:'0'});
+  submitPanel(ui,'grade-form',{topic:'Open sets',score:'82',date:logic.dayKey(),estimate:'4.5'},{kind:'result',index:'0'});
+  assert.doesNotMatch(ui.body.innerHTML,/Open sets · 66%/);
+  assert.equal(logic.gradeStats(saved.work.grades).alerts.length,0);
+  click(ui,'testHistory',{index:'0'});
+  assert.match(ui.modal.innerHTML,/Open sets · 66%/);
+  click(ui,'testEdit',{index:'0',result:'0'});
+  click(ui,'gradeDelete',{index:'0',result:'0'});
+  assert.equal(saved.work.grades.subjects[0].tests.length,2);
+  click(ui,'gradeRemove',{index:'0',result:'0'});
+  assert.equal(saved.work.grades.subjects[0].tests.length,1);
+  await ui.persisted();
+});
+test('Daily searches reject stale, invalid and undated listings, share the day cache and allow explicit refresh',async()=>{
+  const queries=[];
+  const day=logic.dayKey(),input={kind:'updates',day,school:'Example Campus',country:'France'};
+  const transport=async(url,init)=>{
+    const body=JSON.parse(init.body);
+    if(url.includes('tavily')){
+      queries.push(body);
+      return tavilyExample();
+    }
+    return modelReply(JSON.stringify({cards:[
+      {...cardExample,name:'Yesterday',time:logic.shiftDay(day,-1)},
+      {...cardExample,name:'Wrong date',time:'2050-02-31'},
+      {...cardExample,name:'Undated'},{...cardExample,name:'Old story',time:logic.shiftDay(day,-31),type:'news'},
+      {...cardExample,name:'Today',time:day+' 18:00'},
+      {...cardExample,name:'Announced',time:logic.shiftDay(day,-2),type:'news'}
+    ]}));
+  };
+  const a=await postSearch(searchEnv,input,transport);
+  assert.deepEqual(a.cards.map(c=>c.name),['Today','Announced']);
+  assert.equal(queries[0].time_range,'month');
+  await postSearch(searchEnv,input,transport);
+  assert.equal(queries.length,1);
+  await postSearch(searchEnv,{...input,refresh:true},transport);
+  assert.equal(queries.length,2);
+  await postSearch(searchEnv,{...input,kind:'regional',topic:'Paris'},transport);
+  assert.match(queries[2].query,/Paris/);
+  assert.doesNotMatch(queries[2].query,/Example Campus/);
+});
+test('Daily feed runs on visible Home, filters, plans and degrades per section without sharing grades',async()=>{
+  const calls=[];
+  const ui=uiContext(async(path,init)=>{
+    if(path!=='/api/discover')return Response.json({configured:false});
+    const input=JSON.parse(init.body);calls.push(input);
+    if(input.kind==='regional')throw new Error('Offline');
+    return Response.json({mode:'live',cards:[{...cardExample,time:logic.dayKey()+' 16:10',type:'event',url:'https://school.example/workshop'}]});
+  },new URL(local+'/home'));
+  await ui.boot();
+  ui.doc.visibilityState='visible';
+  ui.sampleWorkspace();
+  assert.match(ui.el('#feed-body').innerHTML,/Finding new/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,2);
+  assert.doesNotMatch(JSON.stringify(calls),/Alex|Overfitting|Artificial Intelligence|subjects|grades|Machine learning/);
+  assert.equal(calls[0].school,'Harbin Institute of Technology');
+  assert.equal(calls[1].school,undefined);
+  assert.equal(calls[1].topic,'Harbin');
+  assert.match(ui.el('#feed-body').innerHTML,/AI Workshop/);
+  assert.match(ui.el('#feed-body').innerHTML,/Heilongjiang Provincial Museum/);
+  click(ui,'feedTab',{key:'study'});
+  assert.match(ui.el('#feed-body').innerHTML,/Overfitting · 62%/);
+  assert.doesNotMatch(ui.el('#feed-body').innerHTML,/AI Workshop/);
+  click(ui,'feedTab',{key:'updates'});
+  click(ui,'planResult',{kind:'updates',index:'0'});
+  assert.match(ui.modal.innerHTML,/AI Workshop/);
+  assert.equal(ui.el('#task-form [name=time]').value,'16:10');
+  click(ui,'close');
+  ui.navigate('grades');ui.navigate('home');await ui.loadFeed();
+  assert.equal(calls.length,2);
+  click(ui,'feedSettings');submitPanel(ui,'feed-form',{region:'New City'});
+  await ui.loadFeed();
+  assert.equal(calls.length,2);
+  await ui.loadFeed(true);
+  assert.equal(calls.length,4);
+  assert.equal(calls.at(-1).topic,'New City');
+});
+test('Maps use an offline locator for known landmarks and query other public venues only on demand',async()=>{
+  const ui=await openPreview();
+  assert.match(ui.body.innerHTML,/Approximate Harbin landmarks/);
+  ui.win.navigator={onLine:false};
+  click(ui,'map',{index:'0',kind:'regional'});
+  assert.match(ui.el('#venue-map').innerHTML,/HIT metro/);
+  ui.win.navigator.onLine=true;
+  click(ui,'map',{index:'0',kind:'updates'});
+  assert.match(ui.el('#venue-map').innerHTML,/www.openstreetmap.org\/export\/embed.html/);
+  assert.match(ui.el('#venue-map').innerHTML,/marker=45\.74157,126\.62671/);
+  const calls=[];
+  const live=uiContext(async path=>{
+    if(path==='/api/kimi')return Response.json({configured:true});
+    calls.push(path);
+    return Response.json({features:[{geometry:{type:'Point',coordinates:[-0.2,5.6]},properties:{name:'Main Library',city:'Accra'}}]});
+  },new URL(local+'/campus'));
+  await signInGuest(live);
+  assert.equal(calls.length,0);
+  const card={...cardExample,url:'https://example.edu/events'};
+  await live.showMap(card,'events');
+  assert.match(live.el('#venue-map').innerHTML,/marker=5\.6,-0\.2/);
+  assert.match(live.el('#venue-map').innerHTML,/Possible match via Photon/);
+  await live.showMap(card,'events');
+  assert.equal(calls.length,1);
+  assert.doesNotMatch(calls[0],/Student%20Example/);
+  await ui.showMap(card,'events');
+  assert.match(ui.el('#venue-map').innerHTML,/Search OpenStreetMap/);
+});
+test('Study mode takes a topic to TOBULUS, shares the timer and keeps grades out of live chat',async()=>{
+  const requests=[];
+  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+    requests.push(JSON.parse(init.body));
+    return modelReply('How would you test a model on fresh examples?');
+  }),new URL(local+'/home'));
+  await ui.boot();ui.sampleWorkspace();
+  click(ui,'studySubject',{index:'2'});
+  assert.match(ui.modal.innerHTML,/id="desk-cat"/);
+  assert.match(ui.el('#mode-text').value,/Machine learning · Overfitting/);
+  assert.equal(requests.length,0);
+  click(ui,'duration',{minutes:'5'});click(ui,'timer');
+  const end=ui.room.until;
+  ui.tickSession(end-2000);
+  assert.equal(ui.el('#time-left').textContent,'00:02');
+  await submitPanel(ui,'mode-form',{});
+  assert.equal(requests.length,1);
+  assert.doesNotMatch(JSON.stringify(requests[0]),/62%|2\.9|priorCredits|threshold/);
+  assert.match(ui.el('#mode-log').innerHTML,/fresh examples/);
+  assert.equal(ui.profile().work.messages.length,2);
+  click(ui,'close');
+  assert.equal(ui.modal.open,false);
+  assert.equal(ui.room.until,end);
+  click(ui,'studyMode');
+  ui.tickSession(end);
+  assert.match(ui.el('#timer-note').textContent,/Time’s up/);
+  click(ui,'studyPrompt',{index:'2'});
+  assert.match(ui.el('#mode-log').innerHTML,/Check your answer/);
+  click(ui,'returnChat');assert.match(ui.el('#mode-log').innerHTML,/fresh examples/);
+  click(ui,'close');click(ui,'planSubject',{index:'2'});
+  assert.match(ui.modal.innerHTML,/Review Machine learning · Overfitting/);
+});
+test('The tabby walks and sits, purring only when requested, and offline practice keeps the timer available',async()=>{
+  let samples,closed=false;
+  class Audio {
+    sampleRate=8000;
+    createBuffer(n,length){samples=new Float32Array(length);return {getChannelData:()=>samples};}
+    createBufferSource(){return {connect(){},start(){}}}
+    createGain(){return {gain:{},connect(){}}}
+    async resume(){}
+    async close(){closed=true;}
+  }
+  const ui=uiContext(undefined,new URL('file:///GradTwin-preview.html'),true,Audio);
+  await ui.boot();
+  let frame;
+  ui.win.requestAnimationFrame=fn=>{frame=fn;return 1;};
+  ui.win.cancelAnimationFrame=()=>{frame=null;};
+  const svg=ui.el('#desk-cat');svg.style={};
+  click(ui,'studyMode');frame(0);
+  const start=svg.innerHTML;
+  frame(2700);assert.notEqual(svg.innerHTML,start);
+  frame(7000);assert.match(svg.innerHTML,/#ffbaad/);
+  assert.equal(svg.style.left,'100%');
+  frame(17200);assert.equal(svg.style.transform,'scaleX(-1)');
+  assert.equal(samples,undefined);
+  click(ui,'purr');await Promise.resolve();
+  assert.equal(samples.length,48000);
+  assert.ok(samples.some(n=>Math.abs(n)>.05));
+  assert.ok(samples.every(n=>Number.isFinite(n)&&Math.abs(n)<1));
+  ui.el('#mode-text').value='Quiz me';
+  await submitPanel(ui,'mode-form',{});
+  assert.ok(ui.modal.open);assert.match(ui.el('#mode-note').textContent,/Practice|practice/);
+  click(ui,'close');assert.ok(closed);assert.equal(frame,null);
+});
+
+
+test('GPA scenarios include pending scores, exclude finals, reset and leave the transcript intact',async()=>{
+  const ui=await openPreview();
+  ui.navigate('grades');
+  const g=ui.profile().work.grades,original=JSON.stringify(g);
+  const s=ui.forecast(g,{0:0,2:3.8,4:4});
+  assert.equal(s.before.toFixed(2),'3.42');
+  assert.equal(s.after.toFixed(2),'3.74');
+  assert.equal(s.need,null);
+  ui.events.input({target:{type:'range',dataset:{guess:'2'},value:'3.8'}});
+  assert.match(ui.el('#forecast-result').innerHTML,/3\.68/);
+  assert.equal(ui.el('#guess-2').value,3.8);
+  assert.equal(ui.forecast(g,{2:0,4:null}).future.unrated,3);
+  assert.equal(JSON.stringify(g),original);
+  click(ui,'resetScenario');assert.equal(Object.keys(ui.simulate()).length,0);
+  assert.doesNotMatch(ui.body.innerHTML,/id="guess-0"/);
+});
+test('The roadmap adapts to duration, links study and planner and preserves edited milestones',async()=>{
+  const ui=await openPreview();
+  ui.navigate('roadmap');
+  assert.equal((ui.body.innerHTML.match(/data-action="pickYear"/g)||[]).length,4);
+  assert.match(ui.body.innerHTML,/Overfitting/);
+  assert.match(ui.body.innerHTML,/PyTorch/);
+  click(ui,'pickYear',{year:'3'});click(ui,'milestoneToggle',{index:'0'});
+  assert.equal(ui.yearPlan(3).done,1);
+  click(ui,'milestoneNew');
+  submitPanel(ui,'milestone-form',{title:'Present my shortest-path benchmark'});
+  assert.match(ui.body.innerHTML,/Present my shortest-path benchmark/);
+  click(ui,'milestonePlan',{index:'3'});assert.match(ui.modal.innerHTML,/Present my shortest-path benchmark/);
+  click(ui,'close');click(ui,'milestoneStudy',{index:'3'});
+  assert.match(ui.el('#mode-text').value,/benchmark/);click(ui,'close');
+  const updated=logic.readProfile(ui.profile());
+  assert.equal(updated.work.milestones.length,2);
+  assert.equal((await send('road','PUT',updated)).status,200);
+  ui.profile().duration='1';ui.profile().year='1';ui.navigate('roadmap');
+  assert.equal((ui.body.innerHTML.match(/data-action="pickYear"/g)||[]).length,1);
+  click(ui,'roadSuggest');
+  await submitPanel(ui,'road-form',{brief:'Review my algorithms'});
+  assert.match(ui.body.innerHTML,/Built-in suggestions/);
+  click(ui,'acceptTip',{year:'1'});
+  assert.equal(ui.profile().work.milestones.at(-1).year,1);
+});
+test('Personalized milestones use only the reviewed brief and require acceptance',async()=>{
+  const requests=[];
+  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+    requests.push(JSON.parse(init.body));
+    return modelReply(JSON.stringify({goals:['Prepare a poster','Test it with classmates','Publish the case study']}));
+  }),new URL(local+'/roadmap'));
+  await signInGuest(ui);click(ui,'roadSuggest');
+  await submitPanel(ui,'road-form',{brief:'AI only'});
+  assert.match(ui.body.innerHTML,/Prepare a poster/);
+  assert.equal(ui.profile().work.milestones.length,0);
+  assert.deepEqual(JSON.parse(requests[0].messages[1].content),{brief:'AI only'});
+  click(ui,'acceptTip',{year:'4'});
+  assert.equal(ui.yearPlan(4).goals.at(-1).title,'Publish the case study');
+});
+test('The AI interview uses a selected panel gap, isolates answers and saves just a practice recap',async()=>{
+  const requests=[];
+  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+    const messages=JSON.parse(init.body).messages;
+    requests.push(messages);
+    const item=JSON.parse(messages[1].content);
+    return modelReply(JSON.stringify(item.answer?{score:item.answer.includes('second')?92:75,strength:'Good evidence.',gap:'Explain the choice.',practice:'Describe the benchmark.'}:
+      {questions:['Why this approach?','How did you measure it?','What did you learn?']}));
+  }),new URL(local+'/panel'));
+  await ui.boot();ui.sampleWorkspace();
+  const work=ui.profile().work;
+  work.reviews.technical={score:70,text:'Strength: project\\nGap: Benchmark design\\nNext step: Add detail.'.replaceAll('\\n','\n')};
+  work.reviews.hr={score:64,text:'unselected feedback'};
+  ui.navigate('panel');assert.match(ui.body.innerHTML,/Practice this gap/);
+  click(ui,'practiceGap',{id:'technical'});
+  const brief=ui.interview().draft;
+  assert.match(brief,/Benchmark design/);
+  assert.doesNotMatch(brief,/unselected feedback|Alex Chen|Harbin Institute|Overfitting/);
+  assert.equal(requests.length,0);
+  await submitPanel(ui,'interview-form',{brief});
+  assert.match(ui.body.innerHTML,/Why this approach/);assert.doesNotMatch(ui.body.innerHTML,/How did you measure/);
+  await submitPanel(ui,'answer-form',{answer:'My private first example.'});
+  assert.match(ui.body.innerHTML,/75\/100/);
+  click(ui,'retryPractice');
+  await submitPanel(ui,'answer-form',{answer:'My second try.'});
+  assert.match(ui.body.innerHTML,/Previous 75/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1)),/private first/);
+  click(ui,'practiceTask',{index:'0'});assert.match(ui.modal.innerHTML,/Describe the benchmark/);
+  click(ui,'close');click(ui,'nextPractice');
+  for(let i=1;i<3;i++){
+    await submitPanel(ui,'answer-form',{answer:'One specific example.'});
+    click(ui,'nextPractice');
+  }
+  assert.equal(work.practice.length,1);
+  assert.equal(work.practice[0].score,81);
+  assert.equal(work.practice[0].mode,'AI');
+  assert.equal(work.messages.length,0);
+  assert.doesNotMatch(JSON.stringify(work),/private first|My second try/);
+  assert.equal(logic.readProfile(ui.profile()).work.practice[0].score,81);
+});
+test('Invalid model output uses locally labeled practice and a limited transparent checklist',async()=>{
+  const ui=uiContext(localFetch(sampleEnv,async()=>modelReply('{"questions":["Only one?"]}')),new URL(local+'/interview'));
+  await signInGuest(ui);
+  await submitPanel(ui,'interview-form',{brief:'Role\nEngineer\nProjects\nRobot'});
+  assert.match(ui.body.innerHTML,/LOCAL PRACTICE/);
+  await submitPanel(ui,'answer-form',{answer:'I built a demo because the original failed. I measured 12 tests and improved the result.'});
+  assert.match(ui.body.innerHTML,/Local wording score/);
+  assert.equal(ui.interview().attempts[0].score,100);
+  const response=await localFetch(sampleEnv,async()=>assert.fail('bad input should never reach provider'))('/api/kimi',
+    {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({activity:'feedback',brief:'x',answer:'hello'})});
+  assert.equal(response.status,400);
+});
+function memoryFiles(win){
+  const map=new Map();
+  win.indexedDB={open(){
+    const op={result:{close(){},transaction(){
+      const tx={objectStore:()=>({
+        get(id){const got={result:map.get(id)};queueMicrotask(()=>tx.oncomplete());return got;},
+        put(value,id){map.set(id,value);queueMicrotask(()=>tx.oncomplete());return {};},
+        delete(id){map.delete(id);queueMicrotask(()=>tx.oncomplete());return {};}
+      })};
+      return tx;
+    }}};
+    queueMicrotask(()=>op.onsuccess());return op;
+  }};
+  return map;
+}
+async function noteExample(ui){
+  ui.navigate('library');click(ui,'fileNote');
+  await submitPanel(ui,'file-form',{course:'Calculus',title:'Exercise 4',note:'Private text ∫π'}, {note:'true'});
+  return ui.profile().work.materials[0];
+}
+test('Learning Library keeps file bytes out of profile JSON, encrypts on guest upgrade and reads after unlock',async()=>{
+  const ui=uiContext(undefined,new URL('file:///demo/GradTwin.html'));
+  const storage=memoryFiles(ui.win);
+  await signInGuest(ui);
+  const m=await noteExample(ui);
+  assert.equal(m.name,'Exercise 4.txt');assert.equal(storage.size,0);
+  assert.doesNotMatch(JSON.stringify(ui.profile()),/Private text/);
+  await ui.useFile(m,'fileStudy');
+  assert.match(ui.el('#mode-text').value,/Private text/);
+  assert.equal(ui.profile().work.messages.length,0);click(ui,'close');
+  ui.savePrompt(false);
+  ui.el('#newPass').value=ui.el('#confirm').value='materials-test-only';
+  await ui.storeLocal(ui.el('#save'));
+  assert.equal(storage.size,1);assert.ok(storage.get(m.id).bytes);
+  assert.ok(!Buffer.from(storage.get(m.id).bytes).toString().includes('Private text'));
+  ui.signIn();ui.el('#pass').value='materials-test-only';await ui.unlock(ui.el('#unlock'));
+  assert.equal(await (await ui.readFile(ui.profile().work.materials[0])).text(),'Private text ∫π');
+  await ui.clearProfile();assert.equal(storage.size,0);
+});
+test('PDFs and notes can be searched and handed to manual Gmail without any automatic send',async()=>{
+  const ui=await openPreview();
+  const [reading]=ui.profile().work.materials;
+  assert.equal(reading.type,'pdf');assert.ok((await ui.readFile(reading)).size>10000);
+  const first=await noteExample(ui);
+  click(ui,'fileNew');
+  const original=new Blob(['%PDF-1.7\\nTesting']);
+  ui.el('#file-picker').files=[{name:'not-allowed.html',size:1}];
+  await submitPanel(ui,'file-form',{course:'ML'},{note:'false'});
+  assert.equal(ui.profile().work.materials.length,3);
+  ui.el('#file-picker').files=[Object.assign(original,{name:'Coursework.pdf'})];
+  await submitPanel(ui,'file-form',{course:'ML'},{note:'false'});
+  const m=ui.profile().work.materials[0];
+  assert.equal((await ui.readFile(m)).type,'application/pdf');
+  ui.events.input({target:{id:'file-search',value:'coursework'}});
+  assert.match(ui.el('#materials').innerHTML,/Coursework\.pdf/);
+  click(ui,'filePick',{id:m.id});click(ui,'mailOpen');
+  assert.match(ui.modal.innerHTML,/Coursework/);
+  assert.doesNotMatch(ui.modal.innerHTML,/Exercise 4/);
+  submitPanel(ui,'mail-form',{to:'tutor@example.org',subject:'ML',body:'Attached'});
+  assert.match(ui.modal.innerHTML,/Open Gmail draft/);
+  assert.doesNotMatch(ui.modal.innerHTML,/Send with Gmail/);
+  await assert.rejects(ui.gmailMessage('me@example.org',{to:'x@example.org\r\nBcc: y@example.org',subject:'test',body:'hello'},[first]));
+});
+test('Direct Gmail requires review, uses exactly selected files, guards duplicate clicks and resets after success',async()=>{
+  const outgoing=[];
+  const ui=uiContext(async(path,init)=>{
+    if(path==='/api/kimi')return Response.json({configured:false});
+    if(path==='/api/gmail')return Response.json({clientId:'sample.apps.googleusercontent.com'});
+    if(path==='https://openidconnect.googleapis.com/v1/userinfo')return Response.json({email:'demo@example.org',email_verified:true});
+    assert.equal(path,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+    outgoing.push(JSON.parse(init.body));
+    return Response.json({id:'test-id'});
+  },new URL(local+'/library'));
+  let grant;
+  ui.win.google={accounts:{oauth2:{initTokenClient(opts){grant=opts;return {requestAccessToken(){}};}}}};
+  await signInGuest(ui);const m=await noteExample(ui);
+  click(ui,'filePick',{id:m.id});click(ui,'mailOpen');
+  await new Promise(resolve=>setImmediate(resolve));
+  const draft={to:'tutor@example.org',subject:'Assignment π',body:'See my work.'};
+  ui.el('#mail-form').values=Object.entries(draft);
+  click(ui,'mailConnect');
+  assert.match(grant.scope,/gmail.send/);assert.doesNotMatch(grant.scope,/gmail.read|gmail.modify/);
+  await grant.callback({access_token:'mock',expires_in:3600,scope:grant.scope});
+  assert.equal(outgoing.length,0);
+  submitPanel(ui,'mail-form',draft);
+  assert.match(ui.modal.innerHTML,/Review your submission/);
+  assert.match(ui.modal.innerHTML,/demo@example.org/);
+  assert.equal(outgoing.length,0);
+  await Promise.all([ui.submitHomework(),ui.submitHomework()]);
+  assert.equal(outgoing.length,1);
+  const message=Buffer.from(outgoing[0].raw,'base64url').toString();
+  assert.match(message,/To: tutor@example\.org/);
+  assert.match(message,/filename="Exercise 4.txt"/);
+  assert.ok(message.includes(Buffer.from('Private text ∫π').toString('base64')));
+  assert.match(ui.modal.innerHTML,/Gmail accepted/);
+  assert.equal(ui.mailFiles().length,0);
+  assert.doesNotMatch(JSON.stringify(ui.profile()),/demo@example.org|tutor@example.org/);
+});
+test('Gmail configuration endpoint exposes only the public OAuth client ID',async()=>{
+  const clientId='1234-test.apps.googleusercontent.com';
+  assert.deepEqual(await (await localFetch({...sampleEnv,GOOGLE_CLIENT_ID:clientId,GOOGLE_CLIENT_SECRET:'private'})('/api/gmail')).json(),{clientId});
+  assert.deepEqual(await (await localFetch({GOOGLE_CLIENT_ID:'invalid'})('/api/gmail')).json(),{clientId:''});
+});
+
+
+test('Old workspaces migrate safely and invalid academic history or library metadata is rejected',()=>{
+  const old=logic.newWork();
+  delete old.milestones;delete old.practice;delete old.materials;
+  const updated=logic.readProfile({...student,work:old});
+  assert.equal(updated.work.materials.length+updated.work.practice.length+updated.work.milestones.length,0);
+  const m={id:'a'.repeat(32),size:123,type:'pdf',course:'ML',name:'Chapter.pdf',date:'2026-12-12'};
+  for(const extra of [{materials:[m,m]},{materials:[{...m,type:'html'}]},{materials:[{...m,size:22000000}]},
+    {milestones:[{year:14,title:'Example',done:true,key:'step0'}]},{practice:[{score:101,mode:'AI',tip:'',day:'2026-12-01',role:'AI'}]}]){
+    assert.equal(logic.readProfile({...student,work:{...old,...extra}}),null);
+  }
+});
+test('Missing attachments and extra recipients abort mail preparation before a request can be sent',async()=>{
+  const ui=await openPreview();
+  const draft={to:'teacher@example.org',subject:'Homework',body:'Hi'};
+  let reads=0;
+  const missing=async()=>{reads++;throw new Error('File missing');};
+  await assert.rejects(ui.gmailMessage('me@example.org',{...draft,to:'one@example.org,two@example.org'},ui.profile().work.materials,missing));
+  assert.equal(reads,0);
+  await assert.rejects(ui.gmailMessage('me@example.org',draft,ui.profile().work.materials,missing));
+  assert.equal(reads,1);
+  const payload=await ui.gmailMessage('me@example.org',draft,ui.profile().work.materials);
+  const raw=Buffer.from(payload,'base64url').toString();
+  assert.equal(raw.match(/Content-Disposition: attachment/g).length,2);
+  assert.match(raw,/application\/pdf/);assert.match(raw,/Shortest paths.txt/);
+  assert.ok(raw.replace(/\r\n/g,'').includes(readFileSync('assets/overfitting.pdf','base64')));
+});
+
+
+const schedule=runInNewContext(shared+'\n'+source('src/timetable.js')+'\n;({readTimetableRows,parseTimetableText,weekNumbers,classPlan,semesterWeek})',{...web});
+
+test('The bundled offline PDF reader reconstructs weekday columns and schedules a full semester',async()=>{
+  const compressed=source('GradTwin.html').match(/const compressed=Uint8Array.from\(atob\('([a-zA-Z0-9+/=]+)'\)/)[1];
+  const workerCode=gunzipSync(Buffer.from(compressed,'base64')).toString()+'\nexport {readTimetablePdf};';
+  const pdf=await import('data:text/javascript;base64,'+Buffer.from(workerCode).toString('base64'));
+  const pages=await pdf.readTimetablePdf(readFileSync('docs/sample-timetable.pdf'));
+  const {monday,rows}=schedule.readTimetableRows(pages);
+  assert.equal(monday,'2027-03-01');
+  assert.equal(rows.length,5);
+  const plan=schedule.classPlan(rows,monday,[]);
+  assert.equal(plan.entries.length,59);
+  assert.equal(plan.conflicts.length+plan.errors.length,0);
+  const first=plan.entries[0];
+  assert.equal(first.when,'2027-03-01T08:00');
+  assert.equal(first.number,'CS201');assert.equal(first.room,'A301');assert.equal(first.end,'09:35');
+  assert.equal(first.title,'Algorithms');
+  assert.ok(!plan.entries.some(t=>t.title==='Algorithms'&&t.week===9));
+  assert.equal(plan.entries.find(t=>t.number==='DS209').when,'2027-03-12T10:00');
+  assert.equal(plan.entries.find(t=>t.number==='CS205').when,'2027-03-02T10:00');
+  assert.equal(schedule.classPlan(rows,monday,plan.entries).duplicates,59);
+  assert.match(logic.asCalendar({...first,id:'test'}),/LOCATION:A301/);
+  const work=logic.newWork();
+  work.tasks=plan.entries.map(t=>({...t,id:crypto.randomUUID(),batch:'semester-1'}));
+  assert.equal(model.readProfile({...student,work}).work.tasks.length,59);
+  work.tasks[0].end='07:55';
+  assert.equal(model.readProfile({...student,work}),null);
+});
+test('Schedule review handles Chinese periods, AM and PM, week exclusions, conflicts and invalid weeks',()=>{
+  const {rows}=schedule.parseTimetableText('星期三 第3-4节 CS230 数据结构 1-16周(双) 教室 A301\nTue 1:00 to 2:15pm MA203 Statistics Room North 205 weeks 1-9');
+  assert.equal(rows[0].title,'数据结构');assert.equal(rows[0].day,2);
+  assert.equal(rows[0].time,'');assert.equal(rows[0].weeks,'1-16 even');
+  assert.equal(rows[1].time,'13:00');assert.equal(rows[1].end,'14:15');
+  assert.equal(rows[1].room,'North 205');
+  for(const pattern of ['0','5-2','54','1.5','-1','1-16 even odd'])assert.equal(schedule.weekNumbers(pattern).length,0);
+  assert.deepEqual([...schedule.weekNumbers('1-6,9,11-14 odd')],[1,3,5,9,11,13]);
+  const monday='2027-03-01';
+  const conflicting=[{title:'Seminar',kind:'Class',when:'2027-03-02T12:30',end:'13:01'}];
+  assert.equal(schedule.classPlan(rows,monday,conflicting).conflicts.length,1);
+  assert.equal(schedule.classPlan(rows,monday,[]).errors.length,1);
+  assert.equal(schedule.classPlan(rows,'2027-03-02',[]).entries.length,0);
+  assert.equal(schedule.semesterWeek('2027-03-21',monday),3);
+  assert.equal(schedule.readTimetableRows([[]]).rows.length,0);
+});
+test('Stopping a paused session records its topic and exact active seconds, without rewarding restarts',async()=>{
+  const ui=await openPreview();
+  click(ui,'studyMode');ui.el('#study-topic').value='Networks';
+  click(ui,'timer');ui.tickSession(ui.room.until-1440000);
+  click(ui,'timer');assert.equal(ui.room.until,0);
+  ui.tickSession(Date.now()+3600000);
+  click(ui,'timer');ui.tickSession(ui.room.until-1367000);
+  click(ui,'stopTimer');click(ui,'stopTimer');
+  const w=ui.profile().work;
+  assert.equal(w.studyLog.length,1);assert.equal(w.studyLog[0].topic,'Networks');
+  assert.equal(w.studyLog[0].seconds,133);
+  assert.equal(ui.studyStats(w).total,133);assert.equal(w.pin,'');
+  w.studyDays={'2027-04-01':1500,'2027-04-03':620,'2027-04-04':707,'2027-04-07':800,'2027-04-10':23};
+  const stats=ui.studyStats(w,'2027-04-07');
+  assert.equal(stats.weekly,3627);
+  assert.deepEqual([...stats.awards.filter(a=>a.earned).map(a=>a.id)],['seed','page','return','rhythm']);
+  click(ui,'wearPin',{id:'sky'});assert.equal(w.pin,'');
+  click(ui,'wearPin',{id:'rhythm'});assert.equal(w.pin,'rhythm');
+  assert.equal(model.readProfile(ui.profile()).work.pin,'rhythm');
+});
+test('A first-login tour, theme and earned minutes belong to a single encrypted profile',async()=>{
+  const ui=uiContext(undefined,new URL('file:///demo/GradTwin.html'));
+  await ui.boot();click(ui,'theme');
+  ui.setDraft(student);ui.savePrompt(true);
+  ui.el('#newPass').value=ui.el('#confirm').value='another test password';
+  await ui.storeLocal(ui.el('#save'));
+  assert.equal(ui.tour(),0);
+  assert.equal(ui.profile().work.theme,'day');
+  click(ui,'nextTour');click(ui,'nextTour');
+  assert.match(ui.body.innerHTML,/Import timetable PDF/);
+  click(ui,'prevTour');click(ui,'skipTour');assert.equal(ui.tour(),-1);
+  click(ui,'studyMode');click(ui,'duration',{minutes:'5'});click(ui,'timer');ui.tickSession(ui.room.until);
+  click(ui,'close');await ui.persisted();ui.signIn();
+  ui.el('#pass').value='another test password';await ui.unlock(ui.el('#unlock'));
+  assert.equal(ui.tour(),-1);assert.equal(ui.profile().work.tourSeen,true);
+  assert.equal(ui.profile().work.theme,'day');assert.equal(ui.studyStats(ui.profile().work).total,300);
+  click(ui,'tourStart');for(let i=0;i<9;i++)click(ui,'nextTour');
+  assert.equal(ui.tour(),-1);assert.match(ui.body.innerHTML,/Today’s plan/);
+  ui.sampleWorkspace();assert.equal(ui.profile().work.theme,'night');assert.equal(ui.profile().work.studyLog.length,0);
+});
+test('Career Radar loads postings on arrival, keeps the draft separate and never sends student identity',async()=>{
+  const searches=[];
+  const ui=uiContext(async(path,init)=>{
+    if(path==='/api/discover'){
+      const data=JSON.parse(init.body);
+      if(data.kind==='jobs'){
+        searches.push(data);
+        return Response.json({mode:'live',cards:[{name:'Example · AI intern',location:'Beijing',description:'Python',url:'https://example.org/position',time:'2027'}]});
+      }
+    }
+    return new Response('{}');
+  },new URL(local+'/home'));
+  await ui.boot();ui.sampleWorkspace();ui.navigate('career');
+  assert.match(ui.body.innerHTML,/Saved postings/);assert.match(ui.body.innerHTML,/jobs\.apple\.com/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(searches,[{kind:'jobs',country:'China',topic:'Algorithm engineer',graduate:false}]);
+  assert.match(ui.el('#search-results').innerHTML,/Example · AI intern/);
+  const saved=ui.profile().work.job;
+  click(ui,'compareListing',{index:'0'});assert.match(ui.el('#job-text').value,/Python/);
+  assert.equal(ui.profile().work.job,saved);
+  ui.navigate('resume');ui.navigate('career');assert.equal(searches.length,1);
+  ui.navigate('home');ui.sampleWorkspace();Object.assign(ui.profile(),{country:'Ghana',role:'',major:'Architecture'});
+  ui.profile().work.daily=false;ui.navigate('career');
+  assert.match(ui.body.innerHTML,/Architecture · Intern/);
+  assert.doesNotMatch(ui.body.innerHTML,/jobs\.apple\.com/);assert.equal(searches.length,1);
+});
+test('Campus photos must have a Commons source, attribution and landscape format',async()=>{
+  const ui=await openPreview();
+  const pic={title:'File:Campus lake.jpg',imageinfo:[{width:2048,height:1100,thumburl:'https://upload.wikimedia.org/wikipedia/commons/thumb/a/photo.jpg',
+    extmetadata:{Artist:{value:'<b>Example</b>'},LicenseShortName:{value:'CC BY-SA 4.0'}}}]};
+  const images=ui.commonsPhotos([pic,{...pic,title:'File:University logo.jpg'},
+    {...pic,imageinfo:[{...pic.imageinfo[0],thumburl:'https://example.org/campus.jpg'}]},
+    {...pic,imageinfo:[{...pic.imageinfo[0],width:400}]}]);
+  assert.equal(images.length,1);assert.equal(images[0].author,'Example');
+  const work=logic.newWork();
+  work.photo='data:image/jpeg;base64,YWJj';assert.equal(model.readProfile({...student,work}).work.photo,work.photo);
+  work.photo='data:text/html,arbitrary';assert.equal(model.readProfile({...student,work}),null);
+});
+
+const features=runInNewContext([shared,...['today','grades','career','admissions','interview','study','search'].map(n=>source('src/'+n+'.js')),
+  ';({dailySnapshot,openBlocks,forecastResults,scoreTrend,recommendRoles,resumeSignals,localChecklist,nextProbe,cardQueue,recallKey,practiceComparison,eventFit})'
+].join('\n'),{...web,document:{addEventListener(){}},setInterval(){},profile:{work:{tasks:[{when:'2027-03-01T10:00',kind:'Class',title:'Lab'}]}},icon:()=>'',esc:s=>s});
+test('Next up distinguishes a current class, a missed task and the next day',()=>{
+  const tasks=[{kind:'Task',title:'Due',when:'2027-03-01T09:00'},{kind:'Class',title:'Today',when:'2027-03-01T10:00'},
+    {kind:'Study',title:'Tomorrow',when:'2027-03-02T12:00'}, {kind:'Task',when:'2027-03-01T11:00',done:true}];
+  const snap=features.dailySnapshot(tasks,new Date('2027-03-01T10:15'));
+  assert.equal(snap.active.title,'Today');
+  assert.equal(snap.late[0].title,'Due');assert.equal(snap.next.title,'Tomorrow');
+  assert.equal(features.dailySnapshot(tasks,new Date('2027-03-01T11:00')).active,undefined);
+});
+test('Study openings respect overlapping bookings, buffers, deadlines, completed items and study hours',()=>{
+  const opts={start:'2027-03-01',now:new Date('2027-03-01T07:59'),from:8,to:12,deadline:'2027-03-01T10:35'};
+  const busy=[{kind:'Class',when:'2027-03-01T08:00',end:'09:55'},{kind:'Study',when:'2027-03-01T09:30'},
+    {kind:'Task',when:'2027-03-01T10:10',done:true}];
+  const slots=features.openBlocks(busy,opts);
+  assert.equal(slots.length,1);assert.equal(slots[0].time,'10:05');assert.equal(slots[0].end,'10:30');
+  assert.equal(features.openBlocks(busy,{...opts,duration:50}).length,0);
+  assert.equal(features.openBlocks(busy,{...opts,deadline:'2027-03-01T10:34'}).length,0);
+  assert.equal(features.openBlocks(busy,{...opts,duration:17}).length,0);
+});
+test('Break weeks do not shift academic week numbers and unknown end times still count as conflicts',()=>{
+  const {rows}=schedule.parseTimetableText('Monday 08:45-09:30 CS201 Algorithms Room 107 weeks 1-6');
+  const plan=schedule.classPlan(rows,'2027-03-01',[{kind:'Class',when:'2027-03-01T08:00',title:'Art'}],'2,4-5');
+  assert.deepEqual(Array.from(plan.entries,t=>t.week),[1,3,6]);
+  assert.equal(plan.conflicts.length,1);
+  assert.ok(schedule.classPlan(rows,'2027-03-01',[],'7-5').errors.length);
+});
+test('Scans are host-only, same-origin, binary and size limited',async()=>{
+  const scan=(url,origin,body='text',type='application/octet-stream')=>localRequest(new Request(url+'/api/scan',{method:'POST',headers:{origin,'content-type':type},body}));
+  assert.equal((await scan(site,site)).status,403);
+  assert.equal((await scan(local,site)).status,403);
+  assert.equal((await scan(local,local,'text','text/plain')).status,403);
+  assert.equal((await scan(local,local,new Uint8Array(12582913))).status,413);
+  assert.equal((await send('one','POST',{},site,'/api/scan')).status,404);
+});
+test('Application checklists, course attendance and assessments survive a profile round trip',()=>{
+  const w=logic.newWork();
+  w.applications.push({name:'Data',url:'https://school.example/degree',checks:5,deadline:'2027-04-15'});
+  for(const kind of ['Class','Exam','Assignment'])w.tasks.push(...logic.buildSchedule({title:'A',kind,date:'2027-03-01',time:'11:00',course:'Analytics',remind:10}));
+  w.tasks[0].attendance='Present';
+  const restore=()=>model.readProfile({...student,work:w});
+  assert.equal(restore().work.tasks[2].course,'Analytics');
+  assert.equal(restore().work.tasks[0].attendance,'Present');
+  assert.equal(restore().work.applications[0].checks,5);
+  w.tasks[1].attendance='Absent';assert.equal(restore(),null);delete w.tasks[1].attendance;
+  w.applications[0].url='javascript:alert(1)';assert.equal(restore(),null);
+  w.applications[0].url='https://student:secret@example.org';assert.equal(restore(),null);
+});
+test('Admission comparison isolates the supplied brief and rejects incomplete model output',async()=>{
+  const answer={supported:'Degree',verify:'Transcript status',next:'Confirm the deadline'};
+  const ask=content=>localFetch(sampleEnv,async(_,init)=>{
+    assert.doesNotMatch(init.body,/Private School|private-name/);
+    assert.match(init.body,/No IELTS record/);return modelReply(JSON.stringify(content));
+  })('/api/kimi',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({activity:'admission',brief:'No IELTS record',school:'Private School',name:'private-name'})});
+  assert.deepEqual((await (await ask(answer)).json()).data,answer);
+  assert.equal((await ask({supported:'Yes'})).status,502);
+  assert.match(features.localChecklist('Transcript and references','Transcript attached'),/Only in the criteria · Reference/);
+  const ui=await openPreview();
+  ui.navigate('admissions');click(ui,'saveProgram',{index:0});
+  assert.match(ui.modal.innerHTML,/studyathit\.hit\.edu\.cn/);
+});
+test('Forecast excludes future dates, averages the same day and evaluates chronologically',()=>{
+  const tests=[100,95,90,85,80,75].map((score,i)=>({score,date:logic.shiftDay('2027-03-01',i)}));
+  tests.push({score:85,date:'2027-03-06'},{score:0,date:'2027-03-28'});
+  assert.equal(features.forecastResults(tests,'2027-03-05').needed,1);
+  const m=features.forecastResults([...tests].reverse(),'2027-03-07');
+  assert.equal(m.scores.at(-1),80);assert.equal(m.checks,3);
+  assert.equal(m.lastError,10/3);
+  const manual=[3,4,5].reduce((sum,i)=>sum+Math.abs(features.scoreTrend(m.scores.slice(0,i))-m.scores[i]),0)/3;
+  assert.equal(m.trendError,manual);
+  assert.ok(m.next>=0&&m.next<=100);
+  const stable=features.forecastResults(tests.slice(0,6).map(t=>({...t,score:75})),'2027-03-08');
+  assert.equal(stable.useTrend,false);assert.equal(stable.next,75);
+});
+test('Sample forecast and learning plan surface the same priority and preserve GPA',async()=>{
+  const ui=await openPreview(),g=ui.profile().work.grades;
+  ui.navigate('grades');assert.match(ui.body.innerHTML,/68\.4%/);
+  assert.match(ui.body.innerHTML,/6\.9 percentage points/);assert.match(ui.body.innerHTML,/Review Overfitting/);
+  assert.equal(logic.gradeStats(g).projected.toFixed(2),'3.42');
+  ui.navigate('roadmap');assert.match(ui.body.innerHTML,/Find study time/);
+  assert.match(ui.body.innerHTML,/fileStudy/);
+});
+test('Career recommendations reflect evidence, support non-computing majors and connect to saved milestones',async()=>{
+  const w=logic.newWork();w.projects='Edited a campus story';w.skills='Writing, editing';
+  assert.equal(features.recommendRoles({...student,work:w,major:'Journalism',role:''})[0].role,'Editorial assistant');
+  assert.match(features.recommendRoles({...student,work:logic.newWork(),major:'Archaeology',role:''})[0].role,/Archaeology/);
+  const ui=await openPreview();ui.navigate('career');
+  click(ui,'rankCareers');assert.match(ui.modal.innerHTML,/Machine learning engineer/);
+  const role=ui.profile().role;
+  click(ui,'roleProject',{index:0});
+  assert.match(ui.profile().work.milestones[0].title,/Compare two models/);assert.equal(ui.profile().role,role);
+});
+test('Résumé evidence distinguishes listed terms from project mentions and logs counts only',async()=>{
+  const ui=await openPreview();ui.navigate('resume');
+  ui.rememberForm({form:{id:'resume-form',values:[['projects','Built a Python tool for 15 students.']]}});
+  ui.saveResume();
+  const w=ui.profile().work,analysis=features.resumeSignals(w);
+  assert.equal(analysis.actions,1);assert.equal(analysis.outcomes,1);
+  assert.ok(analysis.unsupported.includes('SQL'));assert.ok(!analysis.unsupported.includes('Python'));
+  assert.doesNotMatch(JSON.stringify(w.resumeHistory),/Python/);
+  assert.equal(model.readProfile(ui.profile()).work.resumeHistory.length,1);
+});
+test('Flashcard ratings require a reveal, advance due cards and survive reload',async()=>{
+  const ui=await openPreview(),w=ui.profile().work;
+  click(ui,'easyCard');assert.equal(w.recalls.length,0);
+  click(ui,'cardFlip');click(ui,'easyCard');
+  assert.equal(w.recalls[0].due,logic.shiftDay(logic.dayKey(),3));
+  assert.equal(model.readProfile(ui.profile()).work.recalls[0].step,2);
+  click(ui,'cardFlip');click(ui,'againCard');
+  assert.equal(w.recalls[0].due,logic.dayKey());
+  w.recalls[0].step=42;assert.equal(model.readProfile(ui.profile()),null);
+});
+test('Interview probes respond to missing detail and progress comparisons use the same role and mode',()=>{
+  assert.match(features.nextProbe('The team shipped it.'),/own/);
+  assert.match(features.nextProbe('I built a tool because it saved time.'),/assumption/);
+  const now={role:'Designer',mode:'Local',score:83},then={...now,score:67,day:'2027-01-01'};
+  assert.equal(features.practiceComparison(now,[now,{...then,mode:'AI'}]),'');
+  assert.match(features.practiceComparison(now,[now,then]),/\+16 points/);
+});
+test('Campus fit flags the first half-hour only for scheduled events',()=>{
+  assert.match(features.eventFit({time:'2027-03-01 09:40'}),/overlap · Lab/);
+  assert.match(features.eventFit({time:'2027-03-01 11:00'}),/free/);
+  assert.equal(features.eventFit({time:'Check dates'}),'');
+  assert.equal(features.eventFit({time:'2027-02-31 09:40'}),'');
+});
+
+test('A whole timetable exports to one calendar with distinct events, folded Unicode text and class reminders',()=>{
+  const tasks=logic.buildSchedule({kind:'Class',title:'数据科学与编程'.repeat(9)+'\nRoom',room:'First, floor',count:3,date:'2027-03-01',time:'10:00',end:'11:30',remind:5});
+  const file=logic.asCalendar(tasks);
+  assert.equal(file.match(/BEGIN:VCALENDAR/g).length,1);
+  assert.equal(file.match(/BEGIN:VEVENT/g).length,3);
+  assert.equal(new Set(file.match(/UID:.+/g)).size,3);
+  assert.equal(file.match(/TRIGGER:-PT5M/g).length,3);
+  assert.match(file,/LOCATION:First\\, floor/);
+  assert.ok(file.split('\r\n').every(line=>Buffer.byteLength(line)<=75));
+  assert.ok(file.replaceAll('\r\n ','').includes(tasks[0].title.replace('\n',' ')));
+});

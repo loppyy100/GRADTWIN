@@ -1,0 +1,57 @@
+/* A live next item sits inside the illustration, without a second agenda. */
+.home-page .hello{padding-block:21px}
+.home-page #quick-chat{margin-top:17px}
+.next-line{margin-top:16px;display:flex;align-items:center;text-align:left;gap:10px;max-width:100%;color:var(--ink);border-radius:12px;padding:8px 12px;background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid color-mix(in srgb,var(--line),transparent 40%)}
+.next-line:hover{border-color:var(--peach)}
+.next-line svg{color:var(--peach);flex:none}
+.next-line span{display:grid;gap:2px;min-width:0}
+.next-line b,.next-line small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:.87rem}
+.next-line small{color:var(--muted);font-size:.78rem;line-height:1.3}
+.next-line svg:last-child{margin-left:auto}
+#slot-form .slot{display:flex;align-items:center;flex-wrap:wrap;gap:10px;cursor:pointer;margin-top:6px;padding:12px;background:var(--soft);border-radius:12px}
+#slot-form .slot input{width:16px;height:16px;accent-color:var(--pine);margin:0}
+.slot strong{margin-right:auto}
+#slot-form small,.modal-inner small{color:var(--muted);line-height:1.5}
+@media(max-width:665px){
+ .home-page .hello{padding-block:6px 12px}
+ .home-page #quick-chat{margin-top:12px}
+ .next-line{width:100%;margin-top:7px;background:transparent;padding:9px 2px 3px;border:0}
+}
+
+.inset{border-top:1px solid var(--line);padding-top:15px;margin-top:16px}
+.inset summary{font-size:.91rem;font-weight:650;cursor:pointer}
+.tracker{display:grid;gap:5px;justify-items:start;padding-block:12px;overflow-wrap:anywhere}
+.tracker+.tracker{border-top:1px solid var(--line)}
+.tracker small,.reading-note{font-size:.83rem;color:var(--muted);line-height:1.6}
+.tracker p{margin:4px 0}
+.tracker .row{width:100%;flex-wrap:wrap;gap:10px}
+.tracker .inline{white-space:normal;text-align:left}
+
+
+.data-form label.step-check{display:flex;align-items:center;gap:10px;cursor:pointer}
+.data-form .step-check input{width:18px;height:18px;margin:0;accent-color:var(--pine)}
+#criteria-form small,#admissions-form small{line-height:1.5}
+#program-results .tracker a,#shortlist .tracker a{display:inline}
+
+
+.forecast-panel{margin-top:20px}
+.forecast-entry details{font-size:.85rem;color:var(--muted)}
+.forecast-entry summary{cursor:pointer;padding-top:6px}
+.mini-plot{height:60px;width:min(100%,410px);display:flex;align-items:flex-end;gap:5px;margin-block:6px;border-bottom:1px solid var(--line)}
+.mini-plot i{max-width:40px;flex:1;min-width:0;border-radius:4px 4px 0 0;background:color-mix(in srgb,var(--pine) 72%,transparent)}
+.mini-plot i:last-child{background:transparent;border:2px dashed var(--peach)}
+
+
+.recall-vote{display:flex;gap:7px;margin-top:10px}
+.recall-vote button{background:var(--soft);color:var(--ink);border:1px solid var(--line);padding:9px 3px;border-radius:12px;flex:1;font-size:.85rem}
+.recall-vote button:hover{border-color:var(--peach)}
+
+
+#probe-form,#criteria-form,#admissions-form{margin-top:16px}
+.field-search{margin-bottom:10px}
+.event-fit{display:flex;align-items:center;gap:8px;color:var(--peach);line-height:1.5;margin-block:9px;overflow-wrap:anywhere}
+.event-fit svg{flex:none}
+.agenda-list{overflow-x:hidden}
+.task-edit{min-width:0}
+.journal-content details .row{margin-top:8px;overflow-wrap:anywhere}
+
