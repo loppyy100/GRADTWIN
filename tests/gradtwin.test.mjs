@@ -1991,7 +1991,8 @@ test('Role variants reach the evidence window even after full first batches, wit
     const body=JSON.parse(init.body);
     if(!url.includes('tavily')){
       summary=JSON.parse(body.messages[1].content);
-      return modelReply('{"cards":[]}');
+      const sourceId=summary.sources.find(s=>s.title.includes('软件开发')).sourceId;
+      return modelReply(JSON.stringify({cards:[{sourceId,name:'Example Company · Software developer intern',sourceName:'示例公司 · 软件开发实习生',description:'Test software.'}]}));
     }
     calls++;
     const results=Array.from({length:20},(_,n)=>({title:'Career resource '+calls+' #'+n,content:'For students.',url:'https://example.edu/'+calls+'/'+n}));
@@ -2002,7 +2003,7 @@ test('Role variants reach the evidence window even after full first batches, wit
   });
   assert.equal(calls,8);
   assert.ok(summary.sources.some(s=>s.title.includes('软件开发')));
-  assert.deepEqual(result.cards.map(c=>c.name),['示例公司 · 软件开发实习生']);
+  assert.deepEqual(result.cards.map(c=>c.name),['Example Company · Software developer intern']);
 });
 
 test('Guest refresh preserves planner, classes, chat and theme on every deep link and confirmed exit wipes it',async()=>{
@@ -2131,4 +2132,11 @@ test('Snippets and TOBULUS strip HTML, markdown tables and CSS without losing co
   await signInGuest(ui);await ui.submitChat('Explain the posting.');
   assert.match(ui.body.innerHTML,/Location · Shanghai/);
   assert.doesNotMatch(ui.body.innerHTML,/button-secondary|#000000/);
+});
+
+test('English discovery surfaces suppress untranslated cached results',async()=>{
+  const ui=await studentDesk(personas[1],q=>Response.json({mode:'live',cards:[{...sampleSource(q),description:'学校活动'}]}));
+  await ui.sourceState().pending;
+  for(const s of Object.values(ui.sourceState().defaults))assert.equal(s.cards.length,0);
+  assert.ok(ui.dailyItems().every(t=>!t.text.includes('学校活动')));
 });

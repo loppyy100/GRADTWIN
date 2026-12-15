@@ -26,6 +26,7 @@ function cleanCards(data,kind){
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     if(kind==='jobs'&&!jobPage(c.url,c.name))return false;
+    if(needsTranslation([c.name,c.description,c.location,c.time].join(' ')))return false;
     if(kind==='groups'&&/\b(conferences?|journals?|proceedings|symposium|webinars?)\b/i.test(c.name))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
     if(!date&&['events','updates','regional'].includes(kind))return false;

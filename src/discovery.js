@@ -6,6 +6,7 @@ const discoveryTypes = {
   groups:{label:'Student groups',icon:'users'},
   jobs:{label:'Opportunities',icon:'briefcase'}
 };
+function needsTranslation(value){return /[\p{Script=Han}]/u.test(value);}
 function cleanSnippet(value,chat=false){
   let text=String(value??'').replace(/&(?:amp|lt|gt|nbsp|quot|#39);/gi,s=>({'&amp;':'&','&lt;':'<','&gt;':'>','&nbsp;':' ','&quot;':'"','&#39;':"'"})[s.toLowerCase()])
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
@@ -112,4 +113,4 @@ function jobBoards(term,country,graduate){
     ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
   ].filter(Boolean);
 }
-export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet};
+export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet,needsTranslation};
