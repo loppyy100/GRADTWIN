@@ -12,8 +12,10 @@ function stepDetails(){
     twin:chatPending?'Thinking…':count?count+(count===1?' reply':' replies'):'Ask a question',
     career:!w.job?'Set a target':missing?missing+(missing===1?' skill gap':' skill gaps'):'See comparison',
     resume:filledSections(w)+' of 5 sections',
-    panel:running?reviews.length+' of 5 ready':reviews.length===5
+    panel:reviews.length===5
       ?Math.round(reviews.reduce((n,r)=>n+r.score,0)/5)+'/100 average'
+      :running?Object.keys(pendingReviews).length+' of 5 ready'
+      :w.lastPanelScore!==undefined?w.lastPanelScore+'/100 last review'
       :reviews.length?reviews.length+' of 5 reviews':'Get feedback'
   };
 }

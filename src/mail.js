@@ -27,7 +27,7 @@ async function prepareConnection(){
   const version=mailVersion;
   if(isFile()||!window.location)return;
   if(window.location.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(window.location.hostname)){
-    mailNotice('Direct Gmail needs the host laptop or HTTPS. Manual email is available here.');return;
+    mailNotice('Direct Gmail is unavailable here. You can still prepare an email draft.');return;
   }
   try{
     const res=await fetch('/api/gmail',{cache:'no-store',signal:AbortSignal.timeout(5000)});
@@ -82,7 +82,7 @@ function composeMail(){
   modal('Submit homework',`<form class="stack data-form" id="mail-form">
     ${mailbox?`<div class="row"><strong>From ${esc(mailbox.email)}</strong><button type="button" class="inline" data-action="mailDisconnect">Disconnect in this tab</button></div>`:
       '<button type="button" id="link-gmail" hidden class="secondary" data-action="mailConnect">Connect Gmail</button>'}
-    <small id="mail-note" role="status">${mailbox?'Review attachments before sending. Your Gmail connection stays in this tab.':isFile()?'File preview · Use manual email or open a configured GradTwin server.':'Direct sending needs the host’s Google client ID. Manual email works without setup.'}</small>
+    <small id="mail-note" role="status">${mailbox?'Review attachments before sending. Your Gmail connection stays in this tab.':'You can prepare an email draft here. Attach your files in your email app before sending.'}</small>
     <label>Instructor email<input type="email" name="to" value="${esc(draft.to)}" placeholder="instructor@university.edu" maxlength="254" required></label>
     <label>Subject<input name="subject" value="${esc(draft.subject)}" maxlength="140" required></label>
     <label>Message<textarea rows="5" name="body" maxlength="3500" required>${esc(draft.body)}</textarea></label>

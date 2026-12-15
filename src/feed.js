@@ -62,7 +62,7 @@ function feedBody(){
   const sources=[feed.updates,feed.regional].filter(x=>x?.mode==='live').length;
   const status=feed.loading?'Finding new school and regional stories…':
     sources===2?'Live results · Check dates with the organizer.':sources?'Only one feed returned results.':
-    isFile()?'Open GradTwin on the server for live school and regional updates.':
+    isFile()?'Open GradTwin online for live school and regional updates.':
     feed.day?'No live updates available. Try Refresh.':'Refresh to check for school and regional updates.';
   return `<div class="row feed-controls"><div class="feed-tabs">${[['all','All'],['study','Study'],['updates','School'],['regional','Region']].map(([k,title])=>
     `<button data-action="feedTab" data-key="${k}" aria-pressed="${feedFilter===k}">${title} <span>${k==='all'?all.length:groups[k].length}</span></button>`).join('')}</div>
@@ -85,7 +85,7 @@ async function loadFeed(refresh=false){
   }
   feed.today=day;
   if(!refresh&&(!profile.work.daily||day===feed.day||isFile()))return;
-  if(isFile()){drawFeed();toast('Open the server for live search.');return;}
+  if(isFile()){drawFeed();toast('Open GradTwin online for live search.');return;}
   const state=feed,school=profile.school,country=profile.country,region=regionalName();
   state.day=day;state.loading=true;drawFeed();
   await Promise.all(['updates','regional'].map(async kind=>{

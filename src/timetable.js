@@ -215,7 +215,7 @@ function jumpToWeek(day){
 const scanSupport=()=>local&&['127.0.0.1','localhost'].includes(window.location?.hostname);
 function timetableDialog(){
   modal('Import timetable',`<form id="schedule-form" class="data-form stack">
-    <p>${scanSupport()?'This browser reads text PDFs. If it finds no classes, the local server can scan up to four English pages on this laptop.':'Text PDFs are read in this browser. For a scan or photo, open the local laptop server or paste the text.'} Review classes before saving.</p>
+    <p>${scanSupport()?'Choose a text PDF or up to four scanned pages in English.':'Choose a PDF with selectable text. For a scan or screenshot, paste the text below.'} Review classes before saving.</p>
     <label class="pdf-choose">${icon('paper',22)}Timetable PDF${scanSupport()?', PNG or JPG':''} · up to 12 MB<input type="file" id="schedule-pdf" accept=".pdf,application/pdf${scanSupport()?',image/png,image/jpeg':''}"></label>
     <details id="pasted-timetable"><summary>Paste or check extracted text</summary>
       <label>One class per line<textarea maxlength="45000" id="schedule-text" rows="4" placeholder="Monday 08:00–09:35 CS101 Algorithms Room A301 Weeks 1-16 odd"></textarea></label>
@@ -269,11 +269,11 @@ async function chooseTimetable(input){
     if(!input.isConnected)return;
     const scan=!result?.rows.length&&scanSupport();
     if(scan){
-      $('#schedule-note').textContent='Scanning on this laptop…';
+      $('#schedule-note').textContent='Reading text from the scan…';
       result=await scanTimetable(file);
     }
     if(!input.isConnected)return;
-    if(!result)throw new Error('Open the local server to read a photo.');
+    if(!result)throw new Error('Paste the text from the photo or choose a text PDF.');
     timetablePreview(result);
     if(scan&&result.rows.length)$('#schedule-note').textContent='Scan found '+result.rows.length+' classes. Check every time and course ID, especially I, l and 1.';
   }catch(e){if(input.isConnected)$('#schedule-note').textContent=e.message;}

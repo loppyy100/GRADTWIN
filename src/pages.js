@@ -27,9 +27,9 @@ function currentRoute(){
 }
 let sampleMode=false,route='home',selectedDay=dayKey(),saving=Promise.resolve(),saveError=false;
 let kimi={configured:false},chatInput='',chatPending='',chatError='',running=false;
-let panelErrors={},runningSeat='',reviewDraft='',saveSequence=0;
+let panelErrors={},runningSeat='',reviewDraft='',saveSequence=0,pendingReviews=null;
 let sampleEvidence='',examplesOpen=false;
-let generation=0,toastTimer,jobDraft=null,resumeDraft=null;
+let generation=0,toastTimer,jobDraft=null,comparedJob=null,resumeDraft=null;
 const pinged=new Set();
 
 function resetPages(){
@@ -37,9 +37,9 @@ function resetPages(){
   deskMinute='';
   tourStep=-1;setupTheme='night';
   generation++;sampleMode=false;pathOpen=true;resetDiscovery();resetReview();resetRoom();resetFeed();gradeTerm='';resetStudy();resetRoad();resetInterview();resetLibrary();scenario={};
-  running=false;runningSeat='';panelErrors={};reviewDraft='';
+  running=false;runningSeat='';panelErrors={};reviewDraft='';pendingReviews=null;
   sampleEvidence='';examplesOpen=false;
-  resumeDraft=jobDraft=null;chatError=chatInput=chatPending='';
+  resumeDraft=jobDraft=comparedJob=null;chatError=chatInput=chatPending='';
   saveError=false;pinged.clear();selectedDay=dayKey();
   $('#toast').hidden=true;
 }
@@ -79,24 +79,22 @@ async function probeAI(){
   }catch{kimi={configured:false};}
   if(profile&&!editing&&$('#ai-status'))$('#ai-status').textContent=aiStatus();
 }
-const aiStatus=()=>isFile()?'TOBULUS preview':kimi.configured?'TOBULUS ready':'Set up TOBULUS';
+const aiStatus=()=>isFile()?'TOBULUS preview':kimi.configured?'TOBULUS ready':'TOBULUS unavailable';
 async function askKimi(payload){
-  if(!kimi.configured){await probeAI();if(!kimi.configured)throw new Error('TOBULUS needs a server connection. Open Set up TOBULUS for instructions.');}
+  if(!kimi.configured){await probeAI();if(!kimi.configured)throw new Error('TOBULUS is unavailable. Try again in a moment.');}
   let result;
   try{
     const res=await fetch('/api/kimi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(72000)});
     result=await res.json();
-  }catch{throw new Error('GradTwin lost the connection. Check the local server and retry.');}
+  }catch{throw new Error('GradTwin lost the connection. Check your internet connection and retry.');}
   if(!result.text&&!result.data)throw new Error(result.error||'TOBULUS could not reply. Please try again.');
   return result;
 }
 function aiHelp(){
-  if(isFile())return modal('TOBULUS preview',`<p>This file lets you plan your week, study flashcards and draft a message. Live answers and panel reviews run on the GradTwin server.</p>
-    <p>On the demo laptop, open the app below. On another device, use the host’s invitation link. Your draft stays in this tab.</p>
-    <a class="primary" href="http://127.0.0.1:4173/home" target="_blank" rel="noopener noreferrer">Open local GradTwin</a>`);
-  modal(kimi.configured?'TOBULUS settings':'Set up TOBULUS',`${kimi.configured?`<p>TOBULUS uses the ${kimi.region==='cn'?'mainland China':'international'} platform. The API key stays on the server.</p>`:''}
-    <p>The demo host configures TOBULUS once. If you’re testing GradTwin, ask the host to enable AI. You don’t need a personal key.</p>
-    <p>Host setup is available with <code>npm run setup</code> in the project folder. Then restart the server. Never put a key in chat.</p>
+  if(isFile())return modal('TOBULUS preview',`<p>You can plan, review flashcards and draft messages here. For live answers and panel reviews, open GradTwin online. Your draft stays in this tab.</p>
+    <a class="primary" href="https://gradtwin.vercel.app/home" target="_blank" rel="noopener noreferrer">Open GradTwin online</a>`);
+  modal(kimi.configured?'About TOBULUS':'TOBULUS unavailable',`<p>${kimi.configured?'TOBULUS uses Kimi for tutoring and feedback. Check important details against your course materials.':'Live answers are unavailable right now. Your draft is safe in this tab. Try again in a moment.'}</p>
+    <p>Leave private details out of chat and review anything you share.</p>
     <button class="primary" data-action="close">Got it</button>`);
 }
 function link(key,text=sections[key][0],css='inline'){
@@ -281,16 +279,16 @@ function plannerPage(){
     ${profile.work.tasks.some(t=>t.kind==='Class')?'<button class="inline undo-schedule" data-action="allClasses">Download all classes (.ics)</button>':''}
     ${profile.work.tasks.some(t=>t.batch)?'<button class="inline undo-schedule" data-action="undoSchedule">Undo last timetable import</button>':''}</section></div></div>`;
 }
-function taskEditor(item=null,title='',kind='Task'){
+function taskEditor(item=null,title='',kind='Task',suggestion={}){
   const d=new Date(Date.now()+3600000);
-  const date=item?.when.slice(0,10)||(['home','planner'].includes(route)?selectedDay:dayKey(d));
-  const time=item?.when.slice(11)||String(d.getHours()).padStart(2,'0')+':00';
+  const date=item?.when.slice(0,10)||suggestion.date||(['home','planner'].includes(route)&&selectedDay>dayKey(d)?selectedDay:dayKey(d));
+  const time=item?.when.slice(11)||suggestion.time||String(d.getHours()).padStart(2,'0')+':00';
   const options=(items,selected)=>items.map(([v,t])=>`<option value="${v}" ${selected===v?'selected':''}>${t}</option>`).join('');
   modal(item?'Edit item':'Add to planner',`<form id="task-form" class="stack data-form" data-id="${item?.id||''}">
     <label>Title<input name="title" maxlength="150" value="${esc(item?.title||title.slice(0,150))}" placeholder="e.g. Machine learning lecture" required></label>
     <div class="pair"><label>Type<select name="kind">${options(['Class','Task','Study','Assignment','Exam'].map(x=>[x,x]),item?.kind||kind)}</select></label>
     <label>Reminder<select name="remind">${options([0,5,10,15,30,60].map(n=>[n,n?n+' min before':'Off']),item?.remind??10)}</select></label></div>
-    <div class="pair"><label>Date<input type="date" name="date" min="2000-01-01" max="2099-12-31" value="${date}" required></label>
+    <div class="pair"><label>Date<input type="date" name="date" min="${item?'2000-01-01':dayKey()}" max="2099-12-31" value="${esc(date)}" required></label>
     <label>Time<input name="time" type="time" value="${time}" required></label></div>
     <label>Course (optional)<input name="course" maxlength="90" list="course-options" value="${esc(item?.course||'')}" placeholder="Choose or type a course"><datalist id="course-options">${courseNames().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist></label>
     ${item?.kind==='Class'?`<label>Attendance<select name="attendance">${options([['','Unmarked'],['Present','Present'],['Absent','Absent'],['Excused','Excused']],item.attendance)}</select></label>`:''}
@@ -300,19 +298,51 @@ function taskEditor(item=null,title='',kind='Task'){
       <label>End time<input type="time" name="end" value="${item?.end||''}"></label></details>
     ${item?`<div class="row"><button type="button" class="inline" data-action="calendar" data-id="${item.id}">${icon('save',16)} Calendar file</button><button type="button" class="remove" data-action="removeTask" data-id="${item.id}">Delete</button></div>`:
       `<label>Repeat<select name="repeat">${options([[1,'Once'],[4,'Weekly for 4 weeks'],[8,'Weekly for 8 weeks'],[12,'Weekly for 12 weeks'],[16,'Weekly for 16 weeks']],1)}</select></label>`}
-    <p class="error" role="alert" hidden></p><button class="primary">${item?'Save changes':'Add to planner'}</button></form>`);
+    <p class="error" role="alert" hidden></p>
+    <label class="scale-check" id="task-override" hidden><input type="checkbox" name="allowOverlap">Keep overlapping items</label>
+    <button class="primary">${item?'Save changes':'Add to planner'}</button></form>`);
+}
+function taskConflicts(items,tasks,id){
+  const overlaps=[];
+  for(const item of items){
+    const [from,to]=intervalFor(item);
+    for(const other of tasks){
+      if(other.done||id&&other.id===id||item.when.slice(0,10)!==other.when.slice(0,10))continue;
+      const [start,end]=intervalFor(other);
+      if(from<end&&start<to)overlaps.push(other);
+    }
+  }
+  return overlaps.sort((a,b)=>a.when.localeCompare(b.when));
 }
 function saveTask(form){
   const values=Object.fromEntries(new FormData(form));
   const tasks=profile.work.tasks;
   const id=form.dataset.id;
+  const current=id&&tasks.find(t=>t.id===id);
+  const when=values.date+'T'+values.time;
   const show=msg=>message(form.querySelector('.error'),msg);
   if(!values.title.trim())return show('Add a title.');
+  if(!/^20\d\d-\d\d-\d\d$/.test(values.date)||shiftDay(values.date,0)!==values.date||!clockTime(values.time)||
+    localMinute(new Date(when))!==when)return show('Choose a valid date and time.');
+  if(when!==current?.when&&when<localMinute(new Date()))return show('Choose a future date and time.');
   if(values.end&&values.end<=values.time)return show('End time must be after start time.');
   const items=buildSchedule({...values,title:values.title.trim(),count:Number(values.repeat||1),remind:Number(values.remind)});
   if(!id && tasks.length+items.length>plannerLimit)return show('Remove an older item to make room.');
+  const changed=!current||current.when!==when||current.kind!==values.kind||(current.end||'')!==(values.end||'');
+  const conflicts=changed?taskConflicts(items,tasks,id):[];
+  if(conflicts.length){
+    const signature=JSON.stringify([when,values.end,values.kind,items.length,conflicts.map(t=>[t.id,t.when,t.end])]);
+    if(!values.allowOverlap||form.dataset.conflicts!==signature){
+      form.dataset.conflicts=signature;
+      const check=form.querySelector('#task-override');
+      check.hidden=false;check.querySelector('input').checked=false;
+      const first=conflicts[0];
+      show('Overlaps '+first.title+' on '+first.when.replace('T',' at ')+(conflicts.length>1?' and '+(conflicts.length-1)+' more.':'.')+' Change the time or confirm below.');
+      check.querySelector('input').focus();
+      return;
+    }
+  }
   if(id){
-    const current=tasks.find(t=>t.id===id);
     const week=semesterWeek(values.date);
     const attendance=values.kind==='Class'&&values.attendance;
     tasks[tasks.indexOf(current)]={...items[0],id,done:current.done,...current.week&&week?{week}:{},...attendance?{attendance}:{}};
@@ -376,8 +406,8 @@ async function submitChat(input){
     }
   }
   if(!profile||chatPending)return;
-  const user={role:'user',content:input};
-  const messages=[...current.work.messages.slice(-12),user];
+  const user={role:'user',content:input,sentOn:dayKey()};
+  const messages=[...current.work.messages.slice(-12),user].map(({role,content})=>({role,content}));
   const context=JSON.stringify({
     field:profile.major,year:profile.year,duration:profile.duration,focus:profile.goals,
     role:profile.role,skills:profile.work.skills,localDate:dayKey(),
@@ -406,27 +436,43 @@ async function submitChat(input){
     }
   }
 }
+// A comparison belongs to this tab. The reviewed résumé and interview brief use profile.work only.
+function comparisonWork(){
+  return comparedJob?{...profile.work,job:comparedJob.job}:profile.work;
+}
+function compareJob(){
+  const job=$('#job-text').value.trim();
+  if(!job){$('#job-text').focus();toast('Paste a job description first.');return;}
+  jobDraft=comparedJob={job,role:$('#role-input').value.trim()};
+  const section=$('#job-comparison');
+  section.innerHTML=jobComparison();
+  section.focus();
+}
 function careerPage(){
   const w=profile.work;
-  const {present,missing}=skillGaps(w);
   return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(profile.country)}</h2>
     <button class="inline" data-action="rankCareers">${icon('radar',16)} Explore career matches</button></div>
     ${discoveryForm('jobs')}<div id="search-results" aria-live="polite">${searchCards('jobs')}</div></section>
     <div class="columns balanced">
     <form class="card data-form stack" id="job-form">
       <h2>Compare a job posting</h2>
-      <label>Target role<input name="role" id="role-input" maxlength="90" placeholder="e.g. Algorithm engineer" value="${esc(jobDraft?.role??profile.role)}"></label>
-      <label>Job description<textarea id="job-text" name="job" maxlength="6000" rows="10" placeholder="Paste a listing, including skills and requirements…">${esc(jobDraft?.job??w.job)}</textarea></label>
-      <p>Find terms in a posting and compare them with your saved résumé. This local check uses a limited English and Chinese skill list.</p>
-      <button class="primary">Save and compare</button></form>
-    <section class="card results"><h2>Skill comparison</h2>
+      <label>Posting role<input name="role" id="role-input" maxlength="90" placeholder="e.g. Algorithm engineer" value="${esc(jobDraft?.role??profile.role)}"></label>
+      <label>Job description<textarea id="job-text" name="job" maxlength="6000" rows="10" required placeholder="Paste a listing, including skills and requirements…">${esc(jobDraft?.job??w.job)}</textarea></label>
+      <p>Compare English and Chinese skill terms with your résumé. Your career goal and review briefs stay unchanged.</p>
+      <button class="primary">Compare</button></form>
+    <section class="card results" id="job-comparison" tabindex="-1" aria-live="polite">${jobComparison()}</section></div>`;
+}
+function jobComparison(){
+  const w=comparisonWork(),{present,missing}=skillGaps(w);
+  return `<h2>Skill comparison</h2>
+      ${comparedJob?.role?`<strong>${esc(comparedJob.role)}</strong>`:''}
       ${w.job?`<p>${present.length} of ${present.length+missing.length} recognized terms appear on your résumé.</p>
         <h3>In your résumé</h3><div class="tags">${present.map(t=>`<span>${esc(t)}</span>`).join('')||'<p>No matched terms yet.</p>'}</div>
         <h3>Worth checking</h3>
         ${missing.map((t,i)=>`<div class="row gap-item"><span>${esc(t)}</span><button class="inline" data-action="learn" data-index="${i}">${icon('plus',15)}Plan study</button></div>`).join('')||'<p>No additional terms found. Review the posting for other requirements.</p>'}
         <button class="secondary full" data-action="jobChat">${icon('spark',17)} Discuss with TOBULUS</button>`:
-        `<div class="empty">${icon('radar',40)}<h3>Start with a real listing</h3><p>Save the posting to see matches and plan a study session for each gap.</p></div>`}
-      <div class="links">${link('resume','Edit résumé')}${link('panel','Open Blind Panel')}${link('interview','Practice interview')}${link('roadmap','Build a learning plan')}</div></section></div>`;
+        `<div class="empty">${icon('radar',40)}<h3>Start with a real listing</h3><p>Compare a posting to see matches and plan a study session for each gap.</p></div>`}
+      <div class="links">${link('resume','Edit résumé')}${link('panel','Open Blind Panel')}${link('interview','Practice interview')}${link('roadmap','Build a learning plan')}</div>`;
 }
 const resumeKeys=[['summary','Summary','Your focus and what you want to work on',3,1000],
   ['skills','Skills','e.g. Python, SQL, PyTorch',2,1000],
@@ -450,7 +496,7 @@ function resumePage(){
       <div class="card" id="resume-analysis">${analysisMarkup(w)}</div>
       <div class="cv" id="cv">${resumePreview(w)}</div>
       <button class="secondary" data-action="reviewSaved">Save and open Blind Panel</button>
-      <p>Education comes from your profile. Changing the résumé or target posting resets previous panel scores.</p></div></div>`;
+      <p>Education comes from your profile. Changing résumé evidence resets previous panel scores.</p></div></div>`;
 }
 function saveResume(){
   const before=blindText(profile);
@@ -462,9 +508,14 @@ function saveResume(){
 }
 function invalidateReviews(before){
   if(before!==blindText(profile)){
-    profile.work.reviews={};panelErrors={};reviewDraft='';examplesOpen=false;
+    clearReviews(profile.work);
     if(practice?.setup)resetInterview();
   }
+}
+function clearReviews(work){
+  const completed=Object.values(work.reviews);
+  if(completed.length===seats.length)work.lastPanelScore=Math.round(completed.reduce((n,r)=>n+r.score,0)/completed.length);
+  work.reviews={};panelErrors={};reviewDraft='';examplesOpen=false;
 }
 // Illustrative notes stay out of the student's reviews, scores and saved profile.
 const exampleNotes={
@@ -479,7 +530,7 @@ function canShowExamples(){
 }
 function panelFeedback(id){
   if(examplesOpen&&canShowExamples())return exampleNotes[id];
-  return profile.work.reviews[id]?.text;
+  return (pendingReviews||profile.work.reviews)[id]?.text;
 }
 function feedbackMarkup(text){
   return text.split(/\r?\n/).filter(line=>line.trim()).map(line=>
@@ -488,20 +539,21 @@ function feedbackMarkup(text){
 }
 function panelPage(){
   const w=profile.work;
-  const reviews=Object.values(w.reviews);
+  const shown=pendingReviews||w.reviews,reviews=Object.values(shown);
   const available=canShowExamples(),examples=available&&examplesOpen;
   const avg=reviews.length===5?Math.round(reviews.reduce((n,item)=>n+item.score,0)/5):null;
-  const ready=resumeKeys.some(([key])=>w[key].trim());
+  const problem=reviewProblem(blindText(profile));
   return `<section class="card panel-summary">
     <div><h2>${esc(profile.role||profile.major)}</h2>
     <p>${examples?'These five examples use Alex’s original résumé. They are prewritten and carry no AI scores.':'Five independent reviewers use the same AI model. Each sees your text and a different brief. Scores are for coaching.'}</p>
-    <div class="links">${link('resume','Edit résumé')}${link('career',w.job?'Edit job posting':'Add a job posting')}${link('interview','Practice interview')}</div></div>
+    <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('interview','Practice interview')}</div></div>
     <div>${examples?'<strong class="example-label">Example feedback</strong>':avg!==null?`<strong class="average">${avg}<small>/100</small></strong>`:`<strong>${reviews.length} of 5 reviews</strong>`}
     ${available?`<button class="${!kimi.configured&&!examples?'primary compact':'inline'}" data-action="panelExamples" aria-pressed="${examples}" aria-controls="panel-cards">${examples?'Hide examples':'View example reviews'}</button>`:''}
-    <button class="${available&&!kimi.configured?'inline':'primary compact'}" data-action="prepareReview" ${running||!ready?'disabled':''}>${running?'Reviewing…':reviews.length?'Review again':available&&!kimi.configured?'How to run live reviews':'Preview & review'}</button>
-    ${!ready?'<small>Add skills or a project first.</small>':''}</div></section>
+    <button class="${available&&!kimi.configured?'inline':'primary compact'}" data-action="prepareReview" ${running||problem?'disabled':''}>${running?'Reviewing…':reviews.length?'Review again':available&&!kimi.configured?'About live reviews':'Preview & review'}</button>
+    ${problem?`<small>${esc(problem)}</small>`:''}
+    ${!running&&Object.keys(panelErrors).length?`<p role="alert" class="error">The review was incomplete. ${reviews.length?'Your previous feedback is still shown.':'No scores were saved.'} Please retry.</p>`:''}</div></section>
     <div id="panel-cards" class="review-grid">${seats.map(([id,label,focus,mark])=>{
-      const review=w.reviews[id],text=panelFeedback(id);
+      const review=shown[id],text=panelFeedback(id);
       return `<section class="card judge"><div class="row"><span class="tile">${icon(mark,22)}</span>
       ${review?`<strong>${review.score}/100</strong>`:examples?'<small class="example-label">Example</small>':''}</div><h2>${label}</h2><p>${focus}</p>
       ${text?`<div class="feedback">${feedbackMarkup(text)}</div><div class="links"><button class="inline" data-action="practiceGap" data-id="${id}">${icon('quill',16)}Practice this gap</button><button class="inline" data-action="follow" data-id="${id}">${icon('plus',16)}Plan next step</button></div>`:
@@ -511,18 +563,29 @@ function panelPage(){
 }
 function prepareReview(){
   if(running)return;
+  const problem=reviewProblem(blindText(profile));
+  if(problem)return toast(problem);
   if(!kimi.configured)return aiHelp();
   modal('Check the review text',`<form class="data-form stack" id="review-form"><p>Names, school and contact fields are omitted or masked automatically. Check for identifying details in your own text. Edits here apply only to this review.</p>
     <label>Text shared with the reviewers<textarea id="evidence" rows="10" maxlength="19000" required>${esc(reviewDraft||blindText(profile))}</textarea></label>
-    <p>This starts five separate API calls and replaces your previous scores.</p>
+    <p>All five reviews must finish before your saved scores change.</p>
+    <p id="review-error" class="error" role="alert" hidden></p>
     <button class="primary">Run five reviews</button></form>`);
 }
 async function runPanel(evidence){
-  if(running||!evidence.trim())return;
+  if(running)return;
+  const problem=reviewProblem(blindText(profile))||reviewProblem(evidence);
+  if(problem){
+    const error=$('#review-error');
+    if(error){message(error,problem);$('#evidence')?.focus();}
+    else toast(problem);
+    return;
+  }
   const g=generation;
   const current=profile,original=blindText(current);
   reviewDraft=evidence;examplesOpen=false;
-  dialog.close();running=true;panelErrors={};current.work.reviews={};persist();
+  const staged={};
+  dialog.close();running=true;panelErrors={};pendingReviews=staged;
   for(const [id] of seats){
     if(g!==generation||current!==profile||blindText(profile)!==original)break;
     runningSeat=id;
@@ -530,16 +593,21 @@ async function runPanel(evidence){
     try{
       const result=await askKimi({judge:id,evidence});
       if(g!==generation||current!==profile||blindText(profile)!==original)break;
-      current.work.reviews[id]=result;persist();updatePath();
+      if(!Number.isInteger(result.score)||result.score<0||result.score>100||!result.text?.trim())throw new Error('Incomplete review.');
+      staged[id]=result;updatePath();
     }catch(e){
       if(g!==generation||current!==profile||blindText(profile)!==original)break;
       panelErrors[id]=e.message;
     }
   }
   if(g===generation){
-    running=false;runningSeat='';updatePath();
+    const complete=Object.keys(staged).length===seats.length&&current===profile&&blindText(profile)===original;
+    if(complete){
+      current.work.reviews=staged;delete current.work.lastPanelScore;persist();
+    }
+    running=false;pendingReviews=null;runningSeat='';updatePath();
     if(route==='panel')render();
-    else toast('Blind Panel finished. Open the panel to see results.');
+    else toast(complete?'Blind Panel finished. Open the panel to see results.':'Review incomplete. No new scores saved.');
   }
 }
 function download(text,name,type){
@@ -571,13 +639,7 @@ function pageSubmit(form){
     case 'resume-form':saveResume();render();toast('Résumé updated.');break;
     case 'review-form':runPanel($('#evidence').value.trim());break;
     case 'import-form':importProfile(form);break;
-    case 'job-form':{
-      const previous=blindText(profile);
-      if(profile.role!==$('#role-input').value.trim())delete discoveries.jobs;
-      profile.role=$('#role-input').value.trim();
-      profile.work.job=$('#job-text').value.trim();
-      invalidateReviews(previous);jobDraft=null;persist();render();toast('Career Radar updated.');break;
-    }
+    case 'job-form':compareJob();break;
     default:return false;
   }
   return true;
@@ -615,7 +677,13 @@ function pageAction(action,button){
       <label>Profile password<input id="import-password" type="password" autocomplete="current-password" required></label>
       <p class="error" role="alert" hidden></p><button class="primary">Import & sign in</button></form>`);break;
     case 'prompt':draftChat(['Quiz me on a core topic in '+profile.major+'. Ask me one question at a time.','Help me work through this homework problem step by step: ','Make a study plan for my week using my upcoming tasks.','Build a realistic roadmap for the rest of my degree toward '+(profile.role||profile.major)+'.'][index]);break;
-    case 'chatTask':taskEditor(null,w.messages[index].content.split('\n').find(s=>s.trim())||'Follow up with TOBULUS','Study');break;
+    case 'chatTask':{
+      const request=w.messages[Number(index)-1];
+      if(request?.role!=='user')break;
+      const task=chatTaskDetails(request.content,request.sentOn);
+      taskEditor(null,task.title,task.kind,task);
+      break;
+    }
     case 'clearChat':modal('Clear this conversation?', '<p>This removes the saved messages in this workspace.</p><button class="primary danger" data-action="eraseChat">Clear conversation</button>');break;
     case 'eraseChat':w.messages=[];chatError='';dialog.close();persist();render();break;
     case 'today':selectedDay=dayKey();refreshAgenda('[data-action=today]');break;
@@ -630,8 +698,8 @@ function pageAction(action,button){
     case 'notify':
       if(!window.Notification){toast('Desktop notifications are unavailable. Use calendar export instead.');break;}
       Notification.requestPermission().then(state=>toast(state==='granted'?'Desktop alerts enabled while GradTwin is open.':'Alerts are off. Use calendar export instead.')).catch(()=>toast('Could not enable desktop alerts.'));break;
-    case 'learn':taskEditor(null,'Practice '+skillGaps(w).missing[index]+' for '+(profile.role||profile.major),'Study');break;
-    case 'jobChat':draftChat('Compare this job ad with my skills and identify three learning priorities. Here is the ad:\n'+w.job);break;
+    case 'learn':taskEditor(null,'Practice '+skillGaps(comparisonWork()).missing[index]+' for '+(comparedJob?.role||profile.role||profile.major),'Study');break;
+    case 'jobChat':draftChat('Compare this job ad with my skills and identify three learning priorities. Here is the ad:\n'+comparisonWork().job);break;
     case 'print':window.print();break;
     case 'reviewSaved':saveResume();navigate('panel');break;
     case 'polish':draftChat('Help me improve this résumé project description using only facts I provide. Ask for any missing evidence.\n'+(resumeDraft||w).projects);break;
@@ -656,6 +724,7 @@ function rememberForm(el){
   if(el.id==='practice-brief')practice={setup:true,draft:el.value};
   if(el.id==='practice-answer'&&practice)practice.answer=el.value;
   if(el.id==='chat-text')chatInput=el.value;
+  if(el.id==='discovery-query'&&route==='career')jobSearchDraft=el.value;
   if(el.form?.id==='job-form')jobDraft={role:$('#role-input').value,job:$('#job-text').value};
   if(el.form?.id==='resume-form'){
     resumeDraft=Object.fromEntries(resumeKeys.map(([key])=>[key,profile.work[key]]));

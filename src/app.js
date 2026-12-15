@@ -274,9 +274,9 @@ async function finish() {
       result.work.photo='';result.work.photoChoice='';
     }
     if(blindText(result)!==blindText(profile)){
-      result.work.reviews={};reviewDraft='';panelErrors={};
+      clearReviews(result.work);
     }
-    jobDraft=null;resetDiscovery();resetFeed();resetRoad();resetInterview();scenario={};
+    jobDraft=comparedJob=null;resetDiscovery();resetFeed();resetRoad();resetInterview();scenario={};
   }
   if(!result.work)result.work={...newWork(),theme:setupTheme};
   busy=true;
@@ -364,6 +364,13 @@ async function clearProfile() {
 
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.form?.id==='task-form'&&['date','time','end','kind','repeat'].includes(el.name)){
+    const form=el.form;
+    delete form.dataset.conflicts;
+    form.querySelector('#task-override').hidden=true;
+    form.elements.allowOverlap.checked=false;
+    message(form.querySelector('.error'),'');
+  }
   if(el.form?.id==='schedule-form'&&(el.dataset.column||['term-start','skip-weeks'].includes(el.id)))return countSchedule(el);
   if(el.dataset?.guess!==undefined)return tryPoints(el);
   if(el.id==='file-search'){libraryQuery=el.value;$('#materials').innerHTML=libraryList();return;}
@@ -465,8 +472,18 @@ document.addEventListener('click',e=>{
     case 'edit': draft=structuredClone(profile); editing=true; showStep(0); break;
     case 'cancel': draft=structuredClone(profile); dashboard(); break;
     case 'out':
-      if (locked) signIn();
-      else {resetPages();draft=fresh(); profile=null; guest=false; showStep(0);}
+      if(guest){
+        modal('End guest session?',`<p>This clears this session’s profile, files, messages and study progress. Any saved profile will stay on this device.</p>
+          <div class="buttons"><button class="secondary" data-action="close">Cancel</button>
+          <button class="primary danger" data-action="confirmGuestEnd">End guest session</button></div>`);
+        dialog.querySelector('[data-action=close].secondary')?.focus();
+      }else if(locked)signIn();
+      break;
+    case 'confirmGuestEnd':
+      if(!guest||!dialog.open)break;
+      dialog.close();
+      if(locked)signIn();
+      else {resetPages();draft=fresh();profile=null;guest=false;showStep(0);}
       break;
     case 'retry': boot(); break;
     case 'intro':

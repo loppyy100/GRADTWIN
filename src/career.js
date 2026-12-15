@@ -65,7 +65,7 @@ function analysisMarkup(draft){
     <details class="inset"><summary>Job keywords & revision history</summary>
     ${w.job?`<p>${s.present.length} of ${s.present.length+s.missing.length} recognized posting terms appear in the draft.</p>
       ${s.unsupported.length?`<p>Only in summary or skills · ${esc(s.unsupported.join(', '))}. Connect these to actual work if you can.</p>`:''}
-      ${s.missing.length?`<p>Absent · ${esc(s.missing.join(', '))}</p>`:''}`:link('career','Add a target posting')}
+      ${s.missing.length?`<p>Absent · ${esc(s.missing.join(', '))}</p>`:''}`:link('career','Compare a posting')}
     <p>These wording checks can miss evidence and cannot predict an employer’s screening decision.</p>
     ${w.resumeHistory.map(h=>`<div class="reading-note">${h.date} · ${h.lines} lines · ${h.actions} actions · ${h.outcomes} result cues</div>`).join('')||'<small>Save changes to start your revision history.</small>'}</details>`;
 }

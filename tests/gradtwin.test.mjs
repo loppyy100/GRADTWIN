@@ -5,7 +5,6 @@ import {gunzipSync} from 'node:zlib';
 import {DatabaseSync} from 'node:sqlite';
 import {runInNewContext,Script} from 'node:vm';
 import worker from '../dist/server/index.js';
-import {builtInCards} from '../src/discovery.js';
 import {localRequest,demoHosts} from '../server.mjs';
 const source = file=>readFileSync(file,'utf8');
 const shared = source('src/countries.js')+'\n'+source('src/model.js')+'\n'+source('src/work.js');
@@ -235,7 +234,7 @@ test('In-app links open different views on both file and HTTP URLs',async()=>{
   for(const loc of [new URL('file:///demo/GradTwin.html'),new URL(local+'/home')]){
     const ui=uiContext(localFetch({}),loc);
     await signInGuest(ui);
-    const pages={twin:'Ask about a lecture',planner:'Coming up',grades:'GPA monitor',library:'Learning Library',roadmap:'Road to graduation',interview:'Interview Prep',career:'Compare a job posting',resume:'Build your résumé',panel:'Five independent reviewers',campus:'Curated picks',profile:'Student details',home:'Today’s plan'};
+    const pages={twin:'Ask about a lecture',planner:'Coming up',grades:'GPA monitor',library:'Learning Library',roadmap:'Road to graduation',interview:'Interview Prep',career:'Compare a job posting',resume:'Build your résumé',panel:'Five independent reviewers',campus:'Find events for',profile:'Student details',home:'Today’s plan'};
     for(const [page,copy] of Object.entries(pages)){
       ui.events.click({target:{closest:()=>({dataset:{action:'nav',key:page}})},preventDefault(){}});
       assert.ok(ui.body.innerHTML.includes(copy),page);
@@ -312,7 +311,7 @@ test('Blind Panel sends separate briefs and the reviewed document, with no chat 
   await signInGuest(ui);
   const work=ui.profile().work;
   work.skills='Python';
-  work.projects='Student Example at Example University, student@example.net and https://example.net';
+  work.projects='Student Example at Example University, student@example.net and https://example.net\nBuilt a local library search and checked the results with six classmates using their reading lists.';
   const evidence=logic.blindText(ui.profile());
   assert.doesNotMatch(evidence,/Student Example|Example University|example.net/);
   await ui.runPanel(evidence);
@@ -339,7 +338,7 @@ test('An encrypted profile keeps cards, large chats and edited tasks across sign
   work.messages=Array.from({length:12},(_,i)=>({role:i%2?'assistant':'user',content:'学生'.repeat(3500)}));
   work.cards.push(['What is a vertex?','A point in a graph.']);
   ui.navigate('planner');
-  ui.saveTask({dataset:{},values:[['title','AI lab'],['kind','Class'],['date','2027-01-05'],['time','09:00'],['repeat','4'],['remind','10']]});
+  ui.saveTask({dataset:{},values:[['title','AI lab'],['kind','Class'],['date',logic.shiftDay(logic.dayKey(),2)],['time','09:00'],['repeat','4'],['remind','10']]});
   ui.pageAction('complete',{dataset:{id:work.tasks[0].id}});
   await ui.persisted();
   ui.signIn();ui.el('#pass').value='local-testing-password';
@@ -368,7 +367,8 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
     const payload=await postSearch(searchEnv,{...discoveryQuery,kind,name:'Private name',age:'88'},async(url,init)=>{
       requests.push({url,body:JSON.parse(init.body)});
       if(requests.length===1)return tavilyExample();
-      return modelReply(JSON.stringify({cards:[{...cardExample,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
+      const name=kind==='jobs'?'Campus · AI Workshop':cardExample.name;
+      return modelReply(JSON.stringify({cards:[{...cardExample,name,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
     });
     assert.equal(requests.length,2);
     assert.equal(requests[0].url,'https://api.tavily.com/search');
@@ -383,12 +383,12 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
   }
 });
 
-test('Missing keys, failed or empty searches and malformed model output all show built-in results',async()=>{
+test('Missing keys, failed searches and malformed provider results never create fake listings',async()=>{
   const failed=async()=>new Response(null,{status:500});
   for(const env of [{},sampleEnv,{TAVILY_API_KEY:'example'}]){
     let calls=0;
     const result=await postSearch(env,discoveryQuery,()=>{calls++;return failed();});
-    assert.equal(calls,0);assert.equal(result.mode,'curated');
+    assert.equal(calls,0);assert.equal(result.mode,'unavailable');assert.deepEqual(result.cards,[]);
   }
   for(const transport of [
     failed,async()=>{throw new Error('Offline');},async()=>Response.json({results:[]}),
@@ -397,15 +397,12 @@ test('Missing keys, failed or empty searches and malformed model output all show
     async url=>url.includes('tavily')?tavilyExample():modelReply('{"cards":[]}')
   ]){
     const data=await postSearch(searchEnv,discoveryQuery,transport);
-    assert.equal(data.mode,'curated');
-    assert.equal(data.cards[0].name,'AI and Robotics Entrepreneurs Gathering');
+    assert.equal(data.mode,'unavailable');
+    assert.deepEqual(data.cards,[]);
   }
-  for(const kind of ['groups','events','jobs']){
-    for(const school of ['Example School','Harbin Institute of Technology']){
-      const items=builtInCards(kind,school);
-      assert.ok(items.length>=2);
-      assert.ok(items.every(c=>c.name&&c.time&&c.location&&c.description&&c.url.startsWith('https://')));
-    }
+  for(const kind of ['groups','events','jobs','admissions']){
+    const data=await postSearch({}, {...discoveryQuery,kind},failed);
+    assert.deepEqual(data,{mode:'unavailable',reason:'unconfigured',cards:[]});
   }
 });
 
@@ -424,7 +421,7 @@ test('Judge mode runs without a personal profile or key and displays a loading s
   assert.equal(ui.store.getItem('gradtwin.profile.v1'),null);
   const file=uiContext(undefined,new URL('file:///demo/GradTwin.html'));
   await file.boot();file.sampleWorkspace();await file.searchCampus('events','');
-  assert.match(file.el('#search-results').innerHTML,/Curated picks/);
+  assert.match(file.el('#search-results').innerHTML,/live sources/i);
 });
 test('Encrypted transfer opens an original profile on the local server without posting it',async()=>{
   const sourceUI=uiContext();
@@ -493,8 +490,8 @@ test('Example feedback is exclusive to unmodified sample evidence and never show
   ui.navigate('career');
   ui.el('#role-input').value='Engineer';ui.el('#job-text').value='Job description';
   submitPanel(ui,'job-form',{});ui.navigate('panel');
-  assert.doesNotMatch(ui.body.innerHTML,/panelExamples|Test three routes|Practice this gap/);
-  click(ui,'out');
+  assert.match(ui.body.innerHTML,/Test three routes/);
+  click(ui,'out');click(ui,'confirmGuestEnd');
   await signInGuest(ui);ui.navigate('panel');
   assert.doesNotMatch(ui.body.innerHTML,/panelExamples|Example feedback/);
 });
@@ -610,7 +607,7 @@ test('Grouped navigation keeps profile and status personal and splits mobile des
   assert.equal(ui.modal.open,false);
   assert.match(ui.body.innerHTML,/TOBULUS preview/);
   click(ui,'aiHelp');
-  assert.match(ui.modal.innerHTML,/Open local GradTwin/);
+  assert.match(ui.modal.innerHTML,/Open GradTwin online/);
   assert.doesNotMatch(ui.modal.innerHTML,/npm run setup/);
 });
 
@@ -666,7 +663,7 @@ test('One study timer survives navigation, logs once on completion and resets on
   assert.equal(ui.room.until,0);
   click(ui,'stopTimer');assert.equal(ui.room.seconds,300);
   assert.equal(ui.profile().work.studyLog.length,1);
-  click(ui,'close');click(ui,'out');
+  click(ui,'close');click(ui,'out');click(ui,'confirmGuestEnd');
   assert.equal(ui.room.duration,1500);
 });
 test('The lo-fi score and rain produce independent audio only after play and stop on sign-out',async()=>{
@@ -703,7 +700,7 @@ test('The lo-fi score and rain produce independent audio only after play and sto
   assert.deepEqual(gains.map(g=>g.value),[.2,0]);
   await ui.toggleRadio();assert.ok(paused);
   await ui.toggleRadio();assert.equal(sources.length,2);
-  click(ui,'out');assert.ok(closed);
+  click(ui,'out');assert.ok(!closed);click(ui,'confirmGuestEnd');assert.ok(closed);
 });
 test('The paper folds into a ball and descends through the basket opening',()=>{
   const motion=runInNewContext(source('src/paper.js')+'\n;({paperMesh,paperPose,paperFacets,paperTiming})',{Math});
@@ -846,7 +843,8 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
   assert.equal(calls[1].school,undefined);
   assert.equal(calls[1].topic,'Harbin');
   assert.match(ui.el('#feed-body').innerHTML,/AI Workshop/);
-  assert.match(ui.el('#feed-body').innerHTML,/Heilongjiang Provincial Museum/);
+  assert.match(ui.el('#feed-body').innerHTML,/Only one feed returned results/);
+  assert.doesNotMatch(ui.el('#feed-body').innerHTML,/Heilongjiang Provincial Museum/);
   click(ui,'feedTab',{key:'study'});
   assert.match(ui.el('#feed-body').innerHTML,/Overfitting · 62%/);
   assert.doesNotMatch(ui.el('#feed-body').innerHTML,/AI Workshop/);
@@ -866,12 +864,13 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
 });
 test('Maps use an offline locator for known landmarks and query other public venues only on demand',async()=>{
   const ui=await openPreview();
-  assert.match(ui.body.innerHTML,/Approximate Harbin landmarks/);
+  assert.doesNotMatch(ui.body.innerHTML,/Approximate Harbin landmarks/);
   ui.win.navigator={onLine:false};
-  click(ui,'map',{index:'0',kind:'regional'});
+  await ui.showMap({...cardExample,location:'Heilongjiang Provincial Museum, Harbin'},'regional');
+  assert.match(ui.el('#venue-map').innerHTML,/Approximate Harbin landmarks/);
   assert.match(ui.el('#venue-map').innerHTML,/HIT metro/);
   ui.win.navigator.onLine=true;
-  click(ui,'map',{index:'0',kind:'updates'});
+  await ui.showMap({...cardExample,location:'Harbin Institute of Technology'},'updates');
   assert.match(ui.el('#venue-map').innerHTML,/www.openstreetmap.org\/export\/embed.html/);
   assert.match(ui.el('#venue-map').innerHTML,/marker=45\.74157,126\.62671/);
   const calls=[];
@@ -1295,17 +1294,21 @@ test('Career Radar loads postings on arrival, keeps the draft separate and never
     return new Response('{}');
   },new URL(local+'/home'));
   await ui.boot();ui.sampleWorkspace();ui.navigate('career');
-  assert.match(ui.body.innerHTML,/Saved postings/);assert.match(ui.body.innerHTML,/jobs\.apple\.com/);
+  assert.match(ui.el('#search-results').innerHTML,/Checking current listings/);
+  assert.doesNotMatch(ui.body.innerHTML,/Saved postings|jobs\.apple\.com/);
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(searches,[{kind:'jobs',country:'China',topic:'Algorithm engineer',graduate:false}]);
   assert.match(ui.el('#search-results').innerHTML,/Example · AI intern/);
-  const saved=ui.profile().work.job;
+  const saved=structuredClone(ui.profile());
+  ui.el('#discovery-query').value='Algorithms for graphics';
   click(ui,'compareListing',{index:'0'});assert.match(ui.el('#job-text').value,/Python/);
-  assert.equal(ui.profile().work.job,saved);
+  assert.match(ui.el('#job-comparison').innerHTML,/1 of 1 recognized terms/);
+  assert.deepEqual(structuredClone(ui.profile()),saved);
+  assert.equal(ui.el('#discovery-query').value,'Algorithms for graphics');
   ui.navigate('resume');ui.navigate('career');assert.equal(searches.length,1);
   ui.navigate('home');ui.sampleWorkspace();Object.assign(ui.profile(),{country:'Ghana',role:'',major:'Architecture'});
   ui.profile().work.daily=false;ui.navigate('career');
-  assert.match(ui.body.innerHTML,/Architecture · Intern/);
+  assert.match(ui.body.innerHTML,/Search LinkedIn for Architecture · Ghana/);
   assert.doesNotMatch(ui.body.innerHTML,/jobs\.apple\.com/);assert.equal(searches.length,1);
 });
 test('Campus photos must have a Commons source, attribution and landscape format',async()=>{
@@ -1381,8 +1384,10 @@ test('Admission comparison isolates the supplied brief and rejects incomplete mo
   assert.equal((await ask({supported:'Yes'})).status,502);
   assert.match(features.localChecklist('Transcript and references','Transcript attached'),/Only in the criteria · Reference/);
   const ui=await openPreview();
-  ui.navigate('admissions');click(ui,'saveProgram',{index:0});
-  assert.match(ui.modal.innerHTML,/studyathit\.hit\.edu\.cn/);
+  ui.navigate('admissions');
+  assert.doesNotMatch(ui.body.innerHTML,/studyathit\.hit\.edu\.cn/);
+  click(ui,'newProgram');
+  assert.match(ui.modal.innerHTML,/id="application-form"/);
 });
 test('Forecast excludes future dates, averages the same day and evaluates chronologically',()=>{
   const tests=[100,95,90,85,80,75].map((score,i)=>({score,date:logic.shiftDay('2027-03-01',i)}));
@@ -1459,4 +1464,163 @@ test('A whole timetable exports to one calendar with distinct events, folded Uni
   assert.match(file,/LOCATION:First\\, floor/);
   assert.ok(file.split('\r\n').every(line=>Buffer.byteLength(line)<=75));
   assert.ok(file.replaceAll('\r\n ','').includes(tasks[0].title.replace('\n',' ')));
+});
+
+test('Manual and listing comparisons preserve the career goal, query, review scores and interview draft',async()=>{
+  const ui=await openPreview(),p=ui.profile();
+  p.work.reviews.ats={score:87,text:'Reviewed my original role'};
+  ui.navigate('interview');
+  const brief=ui.body.innerHTML;
+  const saved=structuredClone(p),evidence=logic.blindText(p);
+  ui.navigate('career');
+  ui.el('#discovery-query').value='Indie games';
+  ui.rememberForm({id:'discovery-query',value:'Indie games'});
+  ui.el('#role-input').value='3D illustrator';
+  ui.el('#job-text').value='Figma and Python';
+  submitPanel(ui,'job-form',{});
+  assert.match(ui.el('#job-comparison').innerHTML,/3D illustrator/);
+  assert.match(ui.el('#job-comparison').innerHTML,/Figma/);
+  assert.equal(ui.el('#discovery-query').value,'Indie games');
+  assert.deepEqual(structuredClone(p),saved);
+  assert.equal(logic.blindText(p),evidence);
+  click(ui,'learn',{index:0});
+  assert.match(ui.modal.innerHTML,/Practice Figma for 3D illustrator/);
+  click(ui,'close');click(ui,'jobChat');
+  assert.match(ui.body.innerHTML,/Figma and Python/);
+  ui.navigate('panel');
+  assert.match(ui.body.innerHTML,/87\/100/);
+  assert.doesNotMatch(ui.body.innerHTML,/3D illustrator/);
+  ui.navigate('interview');assert.equal(ui.body.innerHTML,brief);
+  ui.rememberForm({id:'practice-brief',value:'Keep my edited draft'});
+  ui.navigate('career');assert.match(ui.body.innerHTML,/id="discovery-query" value="Indie games"/);
+  submitPanel(ui,'job-form',{});ui.navigate('interview');
+  assert.match(ui.body.innerHTML,/Keep my edited draft/);
+});
+test('Guest end can be cancelled, and confirmation clears only the guest session',async()=>{
+  const ui=uiContext();
+  await signInGuest(ui);
+  const before=ui.profile();
+  ui.navigate('profile');click(ui,'out');
+  assert.ok(ui.modal.open);assert.match(ui.modal.innerHTML,/End guest session\?/);
+  assert.equal(ui.profile(),before);
+  click(ui,'close');assert.equal(ui.profile(),before);
+  click(ui,'out');click(ui,'confirmGuestEnd');
+  assert.equal(ui.profile(),null);
+  assert.match(ui.body.innerHTML,/Full name/);
+});
+test('Production help and planner use student-facing copy with no setup commands',async()=>{
+  const ui=uiContext(localFetch(sampleEnv),new URL('https://gradtwin.vercel.app/home'));
+  await signInGuest(ui);click(ui,'aiHelp');
+  assert.doesNotMatch(ui.modal.innerHTML,/npm |\.env|laptop|127\.0\.0\.1|API key|demo host/i);
+  click(ui,'close');ui.navigate('planner');
+  assert.match(ui.body.innerHTML,/primary compact timetable-import[^>]*data-action="importSchedule"/);
+  click(ui,'importSchedule');
+  assert.match(ui.modal.innerHTML,/id="schedule-pdf"/);
+  assert.doesNotMatch(ui.modal.innerHTML,/server|laptop|npm |\.env/i);
+});
+test('Blind Panel rejects profile-only, pasted-job-only and repetitive evidence before any AI calls',async()=>{
+  let calls=0;
+  const ui=uiContext(localFetch(sampleEnv,async()=>{calls++;return modelReply('20\nJunk');}),new URL(local+'/panel'));
+  await signInGuest(ui);
+  const w=ui.profile().work;
+  w.skills='SQL';w.job='Looking for experience in finance and business reporting. '.repeat(5);
+  ui.navigate('panel');
+  assert.match(ui.body.innerHTML,/at least 60/);
+  assert.match(ui.body.innerHTML,/data-action="prepareReview" disabled/);
+  await ui.runPanel(logic.blindText(ui.profile()));
+  for(const evidence of ['ok','abc '.repeat(60),logic.blindText(ui.profile())]){
+    const res=await localFetch(sampleEnv,async()=>{calls++;return modelReply('20\nJunk');})('/api/kimi',
+      {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({judge:'ats',evidence})});
+    assert.equal(res.status,400);
+  }
+  assert.equal(calls,0);assert.deepEqual(Object.keys(w.reviews),[]);
+});
+test('A bad draft, malformed provider output or an incomplete run cannot wipe the last Home score',async()=>{
+  let calls=0;
+  const ui=uiContext(localFetch(sampleEnv,async()=>{
+    calls++;
+    return modelReply(calls===8?'1\nNo résumé supplied.':'85\nStrength: Good.\nGap: Scope.\nNext step: Add a case.');
+  }),new URL(local+'/panel'));
+  await ui.boot();ui.sampleWorkspace();
+  const w=ui.profile().work,evidence=logic.blindText(ui.profile());
+  await ui.runPanel(evidence);
+  assert.equal(calls,5);
+  const prior=structuredClone(w.reviews);
+  click(ui,'prepareReview');await ui.runPanel('hello');
+  assert.equal(calls,5);assert.equal(ui.modal.open,true);
+  assert.match(ui.el('#review-error').textContent,/at least 60/);
+  assert.deepEqual(structuredClone(w.reviews),prior);
+  await ui.runPanel(evidence);assert.equal(calls,10);
+  assert.match(ui.body.innerHTML,/incomplete/);
+  assert.deepEqual(structuredClone(w.reviews),prior);
+  ui.navigate('home');assert.match(ui.body.innerHTML,/85\/100 average/);
+  ui.navigate('resume');
+  ui.rememberForm({form:{id:'resume-form',values:[['summary','x'],['skills',''],['projects',''],['experience','']]}});
+  ui.saveResume();ui.navigate('home');
+  assert.match(ui.body.innerHTML,/85\/100 last review/);
+  assert.equal(logic.readProfile(ui.profile()).work.lastPanelScore,85);
+  ui.navigate('panel');await ui.runPanel(evidence);assert.equal(calls,10);
+});
+test('Ending interviews shows honest zero, partial and retry summaries and cannot double-save',async()=>{
+  const ui=await openPreview();
+  ui.navigate('interview');
+  const begin=()=>submitPanel(ui,'interview-form',{brief:'Role\nIllustrator',local:'on'});
+  await begin();click(ui,'endPractice');
+  assert.match(ui.body.innerHTML,/INTERVIEW SUMMARY · 0 of 3 answered/);
+  assert.match(ui.body.innerHTML,/No score was saved/);
+  assert.equal(ui.profile().work.practice.length,0);
+  click(ui,'restartPractice');await begin();
+  await submitPanel(ui,'answer-form',{answer:'I wrote a booklet because people needed an example. I saved time.'});
+  const first=ui.interview().attempts[0].score;
+  click(ui,'nextPractice');click(ui,'endPractice');
+  assert.match(ui.body.innerHTML,/1 of 3 answered/);
+  assert.equal(ui.interview().score,first);
+  assert.equal(ui.profile().work.practice[0].answered,1);
+  click(ui,'endPractice');assert.equal(ui.profile().work.practice.length,1);
+  assert.equal(logic.readProfile(ui.profile()).work.practice[0].score,first);
+  click(ui,'restartPractice');await begin();
+  await submitPanel(ui,'answer-form',{answer:'I explained how I revised the layout.'});
+  click(ui,'retryPractice');click(ui,'endPractice');
+  assert.match(ui.body.innerHTML,/1 of 3 answered/);
+  assert.equal(ui.profile().work.practice.length,2);
+});
+test('Planner rejects past starts, checks every repeat, and requires fresh consent for changed conflicts',async()=>{
+  const ui=await openPreview(),w=ui.profile().work,day=logic.dayKey(),date=logic.shiftDay(day,3);
+  const next=logic.shiftDay(date,7);
+  const existing={id:'art-1',title:'Art seminar',kind:'Class',when:next+'T11:00',end:'12:00',remind:0,done:false};
+  w.tasks=[existing];ui.navigate('planner');
+  const form=ui.el('#task-form');
+  const add=extra=>{form.values=Object.entries({title:'Group work',kind:'Task',time:'10:45',date,repeat:'4',remind:'0',...extra});ui.saveTask(form);};
+  add({date:logic.shiftDay(day,-1)});assert.match(form.querySelector('.error').textContent,/future/);
+  add({date:'2027-02-30'});assert.match(form.querySelector('.error').textContent,/valid date/);
+  add();assert.match(form.querySelector('.error').textContent,/Overlaps Art seminar/);
+  assert.equal(w.tasks.length,1);
+  add({time:'11:40',allowOverlap:'on'});assert.equal(w.tasks.length,1);
+  add({time:'11:40',allowOverlap:'on'});assert.equal(w.tasks.length,5);
+  add({time:'10:30',repeat:'1',date:next});assert.equal(w.tasks.length,6);
+  existing.when=logic.shiftDay(day,-2)+'T11:00';
+  form.dataset.id=existing.id;
+  add({title:existing.title,date:existing.when.slice(0,10),time:'11:00',end:'12:00',kind:'Class',attendance:'Present',repeat:'1'});
+  assert.equal(w.tasks[0].attendance,'Present');
+});
+test('Follow-up uses the paired student turn, the day it was sent and the requested time',async()=>{
+  const ui=await openPreview();ui.navigate('twin');
+  for(const [request,name,date,time] of [
+    ['Please add a task called "Revise probability" tomorrow at 7:30 pm','Revise probability','2027-03-02','19:30'],
+    ['Schedule a study session for Linear algebra on 2027-03-15 at 09:15','Linear algebra','2027-03-15','09:15'],
+    ['Remind me to submit the report on Friday at 5pm','submit the report','2027-03-05','17:00'],
+    ['Add portfolio critique to my planner for March 16 at 13:30','portfolio critique','2027-03-16','13:30'],
+    ['明天下午3点提醒我复习概率论','复习概率论','2027-03-02','15:00']
+  ]){
+    ui.profile().work.messages=[{role:'user',content:request,sentOn:'2027-03-01'},
+      {role:'assistant',content:'I can’t add anything to your calendar.'},
+      {role:'user',content:'Another task today'},{role:'assistant',content:'A different answer.'}];
+    click(ui,'chatTask',{index:'1'});
+    assert.ok(ui.modal.innerHTML.includes('value="'+name+'"'),request);
+    assert.ok(ui.modal.innerHTML.includes('value="'+date+'"'),request);
+    assert.ok(ui.modal.innerHTML.includes('value="'+time+'"'),request);
+    assert.doesNotMatch(ui.modal.innerHTML,/I can’t|different answer/);
+    click(ui,'close');
+  }
+  assert.equal(logic.readProfile(ui.profile()).work.messages[0].sentOn,'2027-03-01');
 });

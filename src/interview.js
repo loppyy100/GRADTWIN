@@ -37,7 +37,7 @@ function nextProbe(answer){
   return 'What assumption would you test first if the project had to work for a different group of users?';
 }
 function practiceComparison(r,history){
-  const earlier=history.slice(1).find(h=>h.role===r.role&&h.mode===r.mode);
+  const earlier=history.slice(1).find(h=>h.role===r.role&&h.mode===r.mode&&(h.answered??3)===(r.attempts?.length??r.answered??3));
   if(!earlier||r.mode==='Mixed')return '';
   const delta=r.score-earlier.score;
   return `<p>Previous ${r.mode==='Local'?'local':'AI'} session for this role · ${earlier.score}/100 on ${earlier.day} (${delta>0?'+':''}${delta} points this time). The questions may differ.</p>`;
@@ -61,7 +61,7 @@ function assessProbe(form){
 function interviewPage(){
   const w=profile.work,r=practice;
   const summary=w.practice.length?`<section class="card past-practice"><h2>Recent practice</h2>${w.practice.map((a,i)=>`<div class="row"><div>
-    <small>${a.day} · ${a.mode} · ${a.score}/100</small><strong>${esc(a.role)}</strong><p>${esc(a.tip)}</p></div>
+    <small>${a.day} · ${a.mode} · ${a.score}/100${a.answered?' · '+a.answered+'/3 answered':''}</small><strong>${esc(a.role)}</strong><p>${esc(a.tip)}</p></div>
     <button class="inline" data-action="pastTask" data-index="${i}">Plan practice</button></div>`).join('')}</section>`:'';
   if(!r||r.setup){
     const brief=r?.draft??interviewBrief();
@@ -75,14 +75,15 @@ function interviewPage(){
       <div class="stack"><section class="card interview-guide"><h2>One answer at a time</h2>
       <p>Give a specific example. Say what you did, why you chose it and how you checked the result.</p>
       <p>Get feedback, retry the same question or turn the next step into a study block.</p>
-      <div class="links">${link('resume','Edit résumé')}${link('career','Change job')}${link('panel','Blind Panel')}</div></section>${summary}</div></div>`;
+      <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('panel','Blind Panel')}</div></section>${summary}</div></div>`;
   }
   if(r.waiting)return `<section class="card interview-wait" role="status"><span class="spinner"></span>${r.waiting}<button class="inline" data-action="restartPractice">Cancel</button></section>`;
-  if(r.done)return `<section class="card interview-summary"><small>SESSION COMPLETE · ${r.mode}</small><h2>${r.score}/100 · ${esc(r.role)}</h2>
-    <p>Coaching feedback only. Scores describe this practice session.</p>
-    ${practiceComparison(r,w.practice)}
+  if(r.done)return `<section class="card interview-summary"><small>INTERVIEW SUMMARY · ${r.attempts.length} of 3 answered · ${r.mode}</small><h2>${r.score===null?'':r.score+'/100 · '}${esc(r.role)}</h2>
+    <p>${r.score===null?'No answers were reviewed. No score was saved.':'Your coaching score averages only the answers reviewed in this session.'}</p>
+    ${r.score===null?'':practiceComparison(r,w.practice)}
     ${r.attempts.map((a,i)=>`<article><small>Question ${i+1} · ${a.mode} · ${a.score}/100</small><h3>${esc(r.questions[i])}</h3>
-      <p>${esc(a.practice)}</p><button class="inline" data-action="practiceTask" data-index="${i}">Plan practice</button></article>`).join('')}
+      <p>${esc(a.strength)}</p><p>${esc(a.gap)}</p><p>${esc(a.practice)}</p>
+      <button class="inline" data-action="practiceTask" data-index="${i}">Plan practice</button></article>`).join('')}
     <div class="links"><button class="primary compact" data-action="restartPractice">New interview</button>${link('roadmap','My roadmap')}${link('resume','Update résumé')}</div></section>`;
   const f=r.attempts[r.i],prev=r.previous;
   return `<section class="card mock-session"><div class="row"><small>${r.local?'LOCAL PRACTICE':'TOBULUS'} · QUESTION ${r.i+1} / 3</small>
@@ -130,6 +131,25 @@ async function checkAnswer(form){
   r.attempts[r.i]={...(feedback||localAssessment(answer)),mode:feedback?'AI':'Local'};
   r.waiting='';drawInterview(r);
 }
+function finishInterview(r){
+  if(!r||r.setup||r.waiting||r.done)return;
+  // Ending during a retry retains the previous assessment for this question.
+  if(r.previous&&!r.attempts[r.i])r.attempts.push(r.previous);
+  const answers=r.attempts;
+  r.done=true;r.score=null;r.mode=r.local?'Local':'AI';
+  r.answer=r.brief='';r.previous=null;
+  if(answers.length){
+    for(const a of answers){delete a.reply;delete a.takeaway;}
+    r.score=Math.round(answers.reduce((n,a)=>n+a.score,0)/answers.length);
+    r.mode=new Set(answers.map(a=>a.mode)).size>1?'Mixed':answers[0].mode;
+    const tip=answers.reduce((weakest,a)=>a.score<weakest.score?a:weakest).practice;
+    const recap={day:dayKey(),role:r.role,mode:r.mode,score:r.score,tip};
+    if(answers.length<3)recap.answered=answers.length;
+    profile.work.practice=[recap,...profile.work.practice].slice(0,6);
+    persist();
+  }
+  drawInterview(r);
+}
 function interviewAction(action,button){
   const {index,id}=button.dataset,r=practice;
   switch(action){
@@ -143,7 +163,7 @@ function interviewAction(action,button){
       practice={setup:true,draft:interviewBrief(gap)};navigate('interview');break;
     }
     case 'confirmGap':dialog.close();resetInterview();return interviewAction('practiceGap',button);
-    case 'endPractice':modal('End interview?',`<p>Unfinished answers will be discarded.</p><button class="primary" data-action="restartPractice">End interview</button>`);break;
+    case 'endPractice':finishInterview(r);break;
     case 'restartPractice':if(dialog.open)dialog.close();resetInterview();render();break;
     case 'practiceTask':taskEditor(null,r.attempts[index].practice,'Study');break;
     case 'pastTask':taskEditor(null,profile.work.practice[index].tip,'Study');break;
@@ -151,15 +171,9 @@ function interviewAction(action,button){
     case 'nextPractice':
       if(!r||r.done||!r.attempts[r.i])break;
       delete r.attempts[r.i].reply;delete r.attempts[r.i].takeaway;
-      if(r.i<2){r.i++;r.answer='';r.previous=null;}
-      else{
-        r.done=true;r.score=Math.round(r.attempts.reduce((n,a)=>n+a.score,0)/3);
-        r.mode=new Set(r.attempts.map(a=>a.mode)).size>1?'Mixed':r.attempts[0].mode;
-        const tip=[...r.attempts].sort((a,b)=>a.score-b.score)[0].practice;
-        profile.work.practice=[{day:dayKey(),role:r.role,mode:r.mode,score:r.score,tip},...profile.work.practice].slice(0,6);
-        r.answer=r.brief='';persist();
-      }
-      drawInterview(r);break;
+      if(r.i<2){r.i++;r.answer='';r.previous=null;drawInterview(r);}
+      else finishInterview(r);
+      break;
     default:return false;
   }
   return true;

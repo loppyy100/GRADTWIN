@@ -57,10 +57,10 @@ function syncStudy(){
   log.scrollTop=log.scrollHeight;
   input.value=studyDraft;
   input.disabled=$('#mode-form button').disabled=!!chatPending;
-  $('#mode-note').textContent=chatError||(isFile()?'Preview · Practice cards work here. Live chat needs the GradTwin server.':'Shares your TOBULUS conversation. Shift + Enter adds a line.');
+  $('#mode-note').textContent=chatError||(isFile()?'Preview · Practice cards work here. Open GradTwin online for live chat.':'Shares your TOBULUS conversation. Shift + Enter adds a line.');
 }
 function studyUnavailable(){
-  $('#mode-note').textContent='Live chat needs a configured GradTwin server. Your draft is here. Try a practice card while you study.';
+  $('#mode-note').textContent='Live chat is unavailable. Your draft is here. Try a practice card while you study.';
 }
 function studyAction(action,button){
   switch(action){

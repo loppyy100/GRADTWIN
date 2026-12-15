@@ -1,8 +1,10 @@
 let campusMode='events';
 let discoveries={};
+let jobSearchDraft;
 function resetDiscovery(){
   campusMode='events';
   discoveries={};
+  jobSearchDraft=undefined;
   photos=null;
 }
 function autoJobs(){
@@ -15,9 +17,9 @@ function jobCards(){
   return discoveries.jobs?.mode==='live'?discoveries.jobs.cards:[];
 }
 function discoveryNote(state){
-  if(isFile())return 'Open GradTwin on the server to search live sources.';
+  if(isFile())return 'Open GradTwin online to search live sources.';
   if(state?.reason==='empty')return 'No matching sources found. Try a broader search.';
-  if(state?.reason==='unconfigured')return 'Live search needs Tavily and Kimi on the host.';
+  if(state?.reason==='unconfigured')return 'Live search is unavailable right now.';
   if(state?.reason)return 'Live search is unavailable. Please retry.';
   return 'Search to see current results.';
 }
@@ -45,11 +47,10 @@ function compareListing(index){
   if(!item)return;
   jobDraft={role:item.name.split(' · ').at(-1).slice(0,90),job:[item.name,item.location,item.description,item.url].join('\n').slice(0,6000)};
   $('#role-input').value=jobDraft.role;$('#job-text').value=jobDraft.job;
-  $('#job-text').focus();
-  toast('Summary added to draft. Paste full requirements for a better comparison.');
+  compareJob();
 }
 function discoveryForm(kind){
-  const query=discoveries[kind]?.topic??(kind==='jobs'?profile.role||profile.major:'');
+  const query=kind==='jobs'?(jobSearchDraft??discoveries.jobs?.topic??(profile.role||profile.major)):(discoveries[kind]?.topic||'');
   const example={events:'Topic or leave blank for all events',groups:'Club, society or interest',jobs:'Role or job keyword'}[kind];
   return `<form class="search-form" id="discover-form" data-kind="${kind}">
     <label class="sr" for="discovery-query">Search ${discoveryTypes[kind].label}</label>
@@ -103,6 +104,7 @@ async function searchCampus(kind,topic='',automatic=false){
   const jobs=kind==='jobs',page=jobs?'career':'campus';
   if(!jobs)campusMode=kind;
   const term=(topic.trim()||(jobs?profile.role||profile.major:'')).slice(0,120);
+  if(jobs&&!automatic)jobSearchDraft=term;
   const previous=discoveries[kind];
   if(previous?.loading && previous.topic===term){navigate(page);return;}
   const state={topic:term,loading:true};

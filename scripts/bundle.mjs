@@ -5,7 +5,7 @@ const asset = path => readFileSync(path,'base64');
 const cmapDir='vendor/pdfjs/cmaps/';
 const maps=Object.fromEntries(readdirSync(cmapDir).filter(n=>n.endsWith('.bcmap')).map(n=>[n,asset(cmapDir+n)]));
 const pdfWorker=gzipSync(read('vendor/pdfjs/pdf.worker.min.mjs')+'\n'+read('src/pdf-reader.js').replace('__CMAPS__',()=>JSON.stringify(maps))).toString('base64');
-const model = read('src/countries.js')+'\n'+read('src/model.js')+'\n'+read('src/work.js')+'\n'+read('src/discovery.js').replace(/^export .*;$/gm,'');
+const model = read('src/countries.js')+'\n'+read('src/model.js')+'\n'+read('src/work.js')+'\n'+read('src/discovery.js').replace(/^export .*;$/gm,'')+'\n'+read('src/evidence.js').replace(/^export /gm,'');
 const shell = read('src/shell.html')
   .replace('__STYLE__',()=>['style','pages','lofi','path','paper','plus','journey','desk','day','student'].map(name=>read('src/'+name+'.css')).join('\n'))
   .replace('__STAGE__',()=>read('src/paper-stage.html'))
@@ -30,7 +30,10 @@ const hosting='.openai/hosting.json';
 if(existsSync(hosting))cpSync(hosting,'dist/'+hosting);
 else writeFileSync('dist/'+hosting,JSON.stringify({d1:'DB'}));
 cpSync('drizzle','dist/.openai/drizzle',{recursive:true});
-writeFileSync('dist/server/index.js',model+'\n'+read('api/kimi.mjs')+'\n'+read('api/discover.mjs').replace(/^import .*;$/gm,'')+'\n'+read('worker/index.js').replace('__PAGE__',()=>JSON.stringify(html(false))));
+// Each Vercel module exports its own HTTP verbs. The combined Worker has a single router.
+const workerAPI=name=>read('api/'+name+'.mjs').replace(/^(?:import .*|export const (?:GET|POST) = .*);$/gm,'');
+writeFileSync('dist/server/index.js',[model,workerAPI('kimi'),workerAPI('discover'),
+  read('worker/index.js').replace('__PAGE__',()=>JSON.stringify(html(false)))].join('\n'));
 const standalone=html(true);
 // Publish the complete document in one step for the running demo server.
 writeFileSync('dist/GradTwin.build',standalone);

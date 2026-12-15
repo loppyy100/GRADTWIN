@@ -139,3 +139,47 @@ function courseTracker(){
     ${courses.size?`<details class="inset"><summary>Attendance · ${courses.size} courses</summary><p>Open a class to mark attendance. Counts include classes up to now.</p>
     ${[...courses].map(([name,a])=>`<div class="tracker"><strong>${esc(name)}</strong><small>${a.Present} present · ${a.Absent} absent · ${a.Excused} excused · ${a.unmarked} unmarked</small></div>`).join('')}</details>`:''}</section>`;
 }
+
+// Draft from the student's own turn. A response may be a refusal or suggest a different plan.
+function chatTaskDetails(input,today=dayKey()){
+  const quoted=input.match(/["“‘「]([^"”’」\n]{1,150})["”’」]|(?:^|\s)'([^'\n]{1,150})'(?=\s|[,?.!]|$)/);
+  let text=(quoted?input.replace(quoted[0],' '):input).normalize('NFKC').trim();
+  let date='',time='';
+  const iso=text.match(/(?:20\d{2})[-/.年]\d{1,2}[-/.月]\d{1,2}日?/);
+  const month=text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?\b/i);
+  const relative=text.match(/\b(?:day after tomorrow|tomorrow|today|tonight|in \d{1,3} days?)\b|今天|明天|后天|今晚/i);
+  const weekday=text.match(new RegExp('(?:\\b(?:this|next)\\s+|[下本])?(?:'+weekdayPattern.source+')','i'));
+  const day=iso||month||relative||weekday;
+  if(iso)date=iso[0].match(/\d+/g).map(n=>n.padStart(2,'0')).join('-');
+  else if(month){
+    const m='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(month[1].toLowerCase())+1;
+    const suffix='-'+String(m).padStart(2,'0')+'-'+month[2].padStart(2,'0');
+    date=(month[3]||today.slice(0,4))+suffix;
+    if(!month[3]&&date<today)date=(+today.slice(0,4)+1)+suffix;
+  }else if(relative){
+    const d=relative[0].toLowerCase();
+    date=shiftDay(today,/after tomorrow|后天/.test(d)?2:/tomorrow|明天/.test(d)?1:Number(d.match(/\d+/)?.[0]||0));
+  }else if(weekday){
+    const target=courseDay(weekday[0]);
+    const offset=(target+1-new Date(today+'T12:00').getDay()+7)%7;
+    date=shiftDay(today,/^下/.test(weekday[0])?7+target-(new Date(today+'T12:00').getDay()+6)%7:offset||7);
+  }
+  if(day)text=text.replace(day[0],' ');
+  const clock=text.match(/(上午|下午|晚上|中午|早上)?\s*\b(\d{1,2})(?::(\d\d)\s*(am|pm)?|\s*(am|pm)\b|[点时](半|\d{1,2}分?)?)/i);
+  if(clock){
+    let hour=Number(clock[2]);
+    const minute=clock[6]==='半'?30:parseInt(clock[3]||clock[6]||'0',10);
+    const period=clock[1]||clock[4]||clock[5];
+    if(period&&hour<=12)hour=hour%12+(/pm|下午|晚上|中午/i.test(period)?12:0);
+    if(hour<24&&minute<60)time=hourAt(hour*60+minute);
+    text=text.replace(clock[0],' ');
+  }
+  const kind=/\b(?:task|remind|reminder|to-do)\b|任务|提醒/i.test(input)?'Task':'Study';
+  const title=quoted?.[1]||quoted?.[2]||text
+    .replace(/\b(?:to|in|on)\s+(?:my |the )?(?:planner|calendar|schedule)\b/ig,' ')
+    .replace(/^(?:\s*(?:hey tobulus|tobulus|please|can you|could you|help me|remind me|add|create|put|set up|set|make|schedule|plan|for me|a|an|my|new|study session|task|event|reminder|called|titled|named|to|for|on|at|by)\b[\s,:-]*)+/i,'')
+    .replace(/^(?:\s*(?:请|帮我|给我|把|在|安排|添加|创建|设置|一个|任务|提醒我|叫做|名为|[:：]))+/,'')
+    .replace(/(?:[\s,.:!?，。？！-]|\b(?:at|on|for|by|due|please)|添加到日程|加入计划)+$/i,'')
+    .replace(/\s+/g,' ').trim();
+  return {title:(title||'Follow up on '+input.trim()).slice(0,150),date,time,kind};
+}
