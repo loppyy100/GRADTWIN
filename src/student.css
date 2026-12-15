@@ -71,3 +71,19 @@
 .feed-controls small{max-width:100%}
 .bulletin .feed-tag svg{flex:none}
 .bulletin.jobs{--tag:var(--seafoam)}
+
+#period-settings{display:grid;gap:7px;margin-block:12px}
+.period-line{display:grid;grid-template-columns:.8fr 1fr 1fr 32px;gap:8px;align-items:center}
+#schedule-form .period-line input{min-width:0;padding:7px 8px;width:100%}
+.course-notes{grid-column:1/-1;gap:8px;justify-content:space-between}
+#schedule-form .course-row.uncertain{border-inline-start:3px solid var(--peach);padding-inline-start:10px}
+#schedule-form .course-row .row-check.error{color:var(--peach)}
+#schedule-form .course-row input,#schedule-form .course-row select{min-width:0;width:100%}
+#schedule-form .pdf-choose input{max-width:100%}
+@media(max-width:520px){
+ .period-line{grid-template-columns:1fr 1.35fr 1.35fr 20px;gap:3px}
+ #schedule-form .period-line input{font-size:.83rem;padding-inline:2px}
+ #schedule-form .pair{grid-template-columns:1fr}
+ #schedule-form>label.pdf-choose{min-width:0}
+ #schedule-form .course-row input{padding-inline:7px}
+}

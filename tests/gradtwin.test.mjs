@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,openSync,closeSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
+import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {runInNewContext,Script} from 'node:vm';
 import worker from '../dist/server/index.js';
@@ -1198,7 +1199,8 @@ test('Missing attachments and extra recipients abort mail preparation before a r
 });
 
 
-const schedule=runInNewContext(shared+'\n'+source('src/timetable.js')+'\n;({readTimetableRows,parseTimetableText,weekNumbers,classPlan,semesterWeek})',{...web});
+const schedule=runInNewContext([shared,source('src/schedule-schema.js').replace(/^export .*;$/gm,''),source('src/sheets.js'),source('src/timetable.js'),
+  ';({readTimetableRows,parseTimetableText,weekNumbers,classPlan,semesterWeek,reconcileTimetable,defaultPeriods,periodHours,checkedTimetable,delimitedRows,sheetColumns})'].join('\n'),{...web});
 
 test('The bundled offline PDF reader reconstructs weekday columns and schedules a full semester',async()=>{
   const compressed=source('GradTwin.html').match(/const compressed=Uint8Array.from\(atob\('([a-zA-Z0-9+/=]+)'\)/)[1];
@@ -1229,7 +1231,7 @@ test('The bundled offline PDF reader reconstructs weekday columns and schedules 
 test('Schedule review handles Chinese periods, AM and PM, week exclusions, conflicts and invalid weeks',()=>{
   const {rows}=schedule.parseTimetableText('星期三 第3-4节 CS230 数据结构 1-16周(双) 教室 A301\nTue 1:00 to 2:15pm MA203 Statistics Room North 205 weeks 1-9');
   assert.equal(rows[0].title,'数据结构');assert.equal(rows[0].day,2);
-  assert.equal(rows[0].time,'');assert.equal(rows[0].weeks,'1-16 even');
+  assert.equal(rows[0].time,'10:00');assert.equal(rows[0].end,'11:45');assert.equal(rows[0].weeks,'1-16 even');
   assert.equal(rows[1].time,'13:00');assert.equal(rows[1].end,'14:15');
   assert.equal(rows[1].room,'North 205');
   for(const pattern of ['0','5-2','54','1.5','-1','1-16 even odd'])assert.equal(schedule.weekNumbers(pattern).length,0);
@@ -1237,7 +1239,7 @@ test('Schedule review handles Chinese periods, AM and PM, week exclusions, confl
   const monday='2027-03-01';
   const conflicting=[{title:'Seminar',kind:'Class',when:'2027-03-02T12:30',end:'13:01'}];
   assert.equal(schedule.classPlan(rows,monday,conflicting).conflicts.length,1);
-  assert.equal(schedule.classPlan(rows,monday,[]).errors.length,1);
+  assert.equal(schedule.classPlan(rows,monday,[]).errors.length,0);
   assert.equal(schedule.classPlan(rows,'2027-03-02',[]).entries.length,0);
   assert.equal(schedule.semesterWeek('2027-03-21',monday),3);
   assert.equal(schedule.readTimetableRows([[]]).rows.length,0);
@@ -1838,4 +1840,62 @@ test('School searches prefer official sources, reject stale or invented dates an
     click(ui,'saveProgram',{index:'0'});
     assert.ok(ui.modal.innerHTML.includes('value="'+bank.admissions.cards[0].time+'"'));
   }
+});
+
+test('A Chinese grid, English list and embedded phone scan pass through the shipped PDF reader',async()=>{
+  const payload=source('GradTwin.html').match(/const compressed=Uint8Array.from\(atob\('([a-zA-Z0-9+/=]+)'\)/)[1];
+  const code=gunzipSync(Buffer.from(payload,'base64')).toString()+'\nexport {readTimetablePdf};';
+  const pdf=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const load=async(file,scans=[])=>schedule.readTimetableRows(await pdf.readTimetablePdf(readFileSync('tests/fixtures/'+file),scans));
+  const cn=await load('grid-cn.pdf'),en=await load('list-en.pdf'),scans=[];
+  assert.deepEqual(Array.from(cn.rows,c=>[c.title,c.room,c.teacher,c.weeks,c.time,c.end]),[
+    ['高等数学','A301','李明','1-8 odd','08:00','09:45'],['艺术史','B202','陈静','2-6','08:00','09:45'],
+    ['数据结构','C305','王华','1-8 even','13:45','15:30']
+  ]);
+  const plan=schedule.classPlan(cn.rows,'2027-03-01',[]);
+  assert.equal(plan.entries.length,13);
+  assert.match(logic.asCalendar({...plan.entries[0],id:'test'}),/DESCRIPTION:李明/);
+  assert.deepEqual(Array.from(en.rows,c=>c.title),['Studio Art','Algorithms','Ethics']);
+  assert.equal(schedule.classPlan(en.rows,'2027-03-01',[]).entries.length,18);
+  await load('scan.pdf',scans);
+  assert.equal(scans.length,1);assert.ok(scans[0].height>2000);
+});
+test('Optional local OCR reads an actual phone screenshot without a model',t=>{
+  const fd=openSync('tests/fixtures/phone.png','r');
+  let result;
+  try{result=spawnSync('python3',['-I','scripts/scan.py'],{stdio:[fd,'pipe','pipe'],timeout:18000});}
+  finally{closeSync(fd);}
+  if(result.error?.code==='ENOENT')return t.skip('Python not installed');
+  assert.equal(result.status,0);
+  const parsed=JSON.parse(result.stdout);
+  if(/^Install Tesseract/.test(parsed.error))return t.skip('Local OCR libraries not installed');
+  const {rows}=schedule.readTimetableRows(parsed.pages);
+  assert.deepEqual(Array.from(rows,r=>[r.title,r.day,r.time,r.room]),[
+    ['Studio Art',0,'08:30','A101'],['Algorithms',2,'14:00','C305'],['Ethics',4,'10:00','B202']
+  ]);
+  assert.equal(schedule.classPlan(rows,'2027-03-01',[]).entries.length,18);
+});
+test('Tabular headings, period times, missing fields and footer exclusion survive review',()=>{
+  const text=schedule.sheetColumns(schedule.delimitedRows(source('tests/fixtures/table.csv'),','));
+  const {rows}=schedule.parseTimetableText(text,[{range:'1-2',time:'09:00',end:'10:15'},...schedule.defaultPeriods.slice(1)]);
+  assert.deepEqual(Array.from(rows,r=>[r.title,r.time,r.teacher]),[['Studio Art','09:00','Lee'],['Algorithms','13:45','Chen']]);
+  const parsed=schedule.parseTimetableText('Monday 09:45 Illustration Room B201 Weeks 1-6\n11:00-12:00 Intro to Art\nPrinted Sunday 11:00-12:00\n第1页');
+  assert.equal(parsed.rows.length,2);assert.equal(parsed.rows[0].title,'Illustration');
+  const result=schedule.reconcileTimetable(parsed,[{day:'Monday',course:'Illustration',start:'09:45',end:'10:30',weeks:'1-6',teacher:'',room:'B201'}],schedule.defaultPeriods);
+  assert.equal(result.rows[0].end,'');assert.equal(result.rows[1].day,-1);
+  assert.equal(schedule.classPlan(result.rows,'2027-03-01',[]).errors.length,2);
+});
+test('Kimi schedule validation requires all seven fields and removes unsupported suggestions',async()=>{
+  const brief='本科生课程表\n星期一 第 1-2 节 高等数学 1-8周 教室 A301 教师 李明\n周三 艺术史\n备注 Footer';
+  const math={day:'Monday',course:'高等数学',start:'P1',end:'P2',weeks:'1-8',teacher:'李明',room:'A301'};
+  const incomplete={...math,course:'艺术史',day:'Wednesday',teacher:'extra',room:'ghost',weeks:'',start:'',end:''};
+  const call=classes=>localFetch(sampleEnv,async(_,init)=>{
+    const body=JSON.parse(init.body);
+    assert.equal(body.response_format.type,'json_object');
+    assert.match(body.messages[0].content,/"additionalProperties":false/);
+    return modelReply(JSON.stringify({classes}));
+  })('/api/kimi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activity:'timetable',brief})});
+  const res=await call([math,incomplete,...['本科生课程表','Footer','Secret course','教师'].map(course=>({...math,course}))]);
+  assert.deepEqual((await res.json()).data.classes,[math,{...incomplete,room:'',teacher:''}]);
+  for(const bad of [{...math,extra:true},{...math,day:'March'},{...math,end:'28:40'},{...math,room:undefined}])assert.equal((await call([bad])).status,502);
 });

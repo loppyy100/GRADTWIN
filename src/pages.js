@@ -259,7 +259,7 @@ function taskList(list){
   return list.map(t=>`<div class="task ${t.done?'done':''}" data-kind="${t.kind}">
     <time datetime="${t.when}">${t.when.slice(11)}</time>
     <button class="task-edit" data-action="editTask" data-id="${t.id}"><strong>${esc(t.title)}</strong>
-      <small>${esc([t.kind,t.course,t.number,t.room,t.end?'until '+t.end:'',t.week?'Week '+t.week:'',t.attendance,t.remind&&!t.end?t.remind+' min reminder':''].filter(Boolean).join(' · '))}</small></button>
+      <small>${esc([t.kind,t.course,t.number,t.room,t.teacher,t.end?'until '+t.end:'',t.week?'Week '+t.week:'',t.attendance,t.remind&&!t.end?t.remind+' min reminder':''].filter(Boolean).join(' · '))}</small></button>
     ${t.kind==='Study'&&!t.done?`<button class="inline" data-action="startBlock" data-id="${t.id}" aria-label="Study ${esc(t.title)}">${icon('play',16)}</button>`:''}
     <button class="tick" data-action="complete" data-id="${t.id}" aria-pressed="${t.done}" aria-label="Toggle ${esc(t.title)}">${icon('check',15)}</button>
   </div>`).join('');
@@ -294,9 +294,10 @@ function taskEditor(item=null,title='',kind='Task',suggestion={}){
     <label>Time<input name="time" type="time" value="${time}" required></label></div>
     <label>Course (optional)<input name="course" maxlength="90" list="course-options" value="${esc(item?.course||'')}" placeholder="Choose or type a course"><datalist id="course-options">${courseNames().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist></label>
     ${item?.kind==='Class'?`<label>Attendance<select name="attendance">${options([['','Unmarked'],['Present','Present'],['Absent','Absent'],['Excused','Excused']],item.attendance)}</select></label>`:''}
-    <details ${item?.end||item?.room||item?.number?'open':''}><summary>Class details</summary><div class="pair">
+    <details ${item?.end||item?.room||item?.number||item?.teacher?'open':''}><summary>Class details</summary><div class="pair">
       <label>Class number<input name="number" maxlength="50" value="${esc(item?.number||'')}"></label>
       <label>Room<input name="room" maxlength="90" value="${esc(item?.room||'')}"></label></div>
+      <label>Teacher<input name="teacher" maxlength="90" value="${esc(item?.teacher||'')}"></label>
       <label>End time<input type="time" name="end" value="${item?.end||''}"></label></details>
     ${item?`<div class="row"><button type="button" class="inline" data-action="calendar" data-id="${item.id}">${icon('save',16)} Calendar file</button><button type="button" class="remove" data-action="removeTask" data-id="${item.id}">Delete</button></div>`:
       `<label>Repeat<select name="repeat">${options([[1,'Once'],[4,'Weekly for 4 weeks'],[8,'Weekly for 8 weeks'],[12,'Weekly for 12 weeks'],[16,'Weekly for 16 weeks']],1)}</select></label>`}

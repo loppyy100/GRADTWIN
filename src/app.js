@@ -364,6 +364,7 @@ async function clearProfile() {
 
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.dataset?.periodField)return updatePeriods();
   if(el.form?.id==='task-form'&&['date','time','end','kind','repeat'].includes(el.name)){
     const form=el.form;
     delete form.dataset.conflicts;

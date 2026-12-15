@@ -1,6 +1,21 @@
 const plannerLimit=2500;
 const clockTime=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 const minutesAt=value=>Number(value.slice(0,2))*60+Number(value.slice(3,5));
+const defaultPeriods=[
+  ['1-2','08:00','09:45'],['3-4','10:00','11:45'],['5-6','13:45','15:30'],
+  ['7-8','15:45','17:30'],['9-10','18:30','20:15'],['11-12','20:30','22:15']
+].map(([range,time,end])=>({range,time,end}));
+function validPeriods(rows){
+  if(!Array.isArray(rows)||!rows.length||rows.length>32)return false;
+  const seen=new Set();
+  return rows.every(r=>{
+    if(typeof r?.range!=='string'||!/^[1-9]\d?(?:-[1-9]\d?)?$/.test(r.range)||seen.has(r.range)||
+      !clockTime(r.time)||!clockTime(r.end)||r.time>=r.end)return false;
+    seen.add(r.range);
+    const [a,b=a]=r.range.split('-').map(Number);
+    return a<=b;
+  });
+}
 function intervalFor(t){
   const start=minutesAt(t.when.slice(11));
   return [start,t.end?minutesAt(t.end):Math.min(1440,start+(t.kind==='Class'?60:30))];
@@ -26,6 +41,10 @@ function readWork(input) {
   if(!['day','night'].includes(value.theme)||typeof value.tourSeen!=='boolean'||!text(value.pin,24)||
     !text(value.photoChoice,240)||!text(value.photo,185000)||value.photo&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(value.photo)||
     value.termStart&&!validDate(value.termStart)||typeof value.termStart!=='string')return null;
+  if(input.periods!==undefined){
+    if(!validPeriods(input.periods))return null;
+    value.periods=input.periods.map(({range,time,end})=>({range,time,end}));
+  }
   if(input.lastPanelScore!==undefined){
     if(!Number.isInteger(input.lastPanelScore)||input.lastPanelScore<0||input.lastPanelScore>100)return null;
     value.lastPanelScore=input.lastPanelScore;
@@ -139,7 +158,7 @@ function readWork(input) {
       if(kind!=='Class'||!['Present','Absent','Excused'].includes(task.attendance))return null;
       record.attendance=task.attendance;
     }
-    for(const [field,max] of [['room',90],['number',50],['batch',50],['course',90]]){
+    for(const [field,max] of [['room',90],['teacher',90],['number',50],['batch',50],['course',90]]){
       if(task[field]!==undefined){
         if(!text(task[field],max))return null;
         record[field]=task[field];
@@ -214,7 +233,8 @@ function buildSchedule(fields) {
   return Array.from({length:interval},(_,i)=>({
     id:newRecordId(), kind:fields.kind,title:fields.title,...fields.course?.trim()?{course:fields.course.trim()}:{},
     when:shiftDay(fields.date,7*i)+'T'+fields.time,remind:fields.remind,done:false,
-    ...fields.end?{end:fields.end}:{},...fields.room?{room:fields.room}:{},...fields.number?{number:fields.number}:{}
+    ...fields.end?{end:fields.end}:{},...fields.room?{room:fields.room}:{},...fields.number?{number:fields.number}:{},
+    ...fields.teacher?{teacher:fields.teacher.trim()}:{}
   }));
 }
 function asCalendar(selection){
@@ -228,6 +248,7 @@ function asCalendar(selection){
     const end=task.end?new Date(task.when.slice(0,11)+task.end):new Date(+start+(task.kind==='Class'?60:30)*60000);
     lines.push('BEGIN:VEVENT','UID:'+task.id+'@gradtwin','DTSTAMP:'+now,'DTSTART:'+stamp(start),'DTEND:'+stamp(end),'SUMMARY:'+title,
       ...task.room?['LOCATION:'+clean(task.room)]:[],
+      ...task.teacher?['DESCRIPTION:'+clean(task.teacher)]:[],
       ...(task.remind?['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+title,'TRIGGER:-PT'+task.remind+'M','END:VALARM']:[]),'END:VEVENT');
   }
   // Fold long UTF-8 lines without separating the bytes of a character.

@@ -57,7 +57,7 @@ export function start(port=Number(process.env.PORT||4173)) {
       let size=0;
       for await(const part of req) {
         size+=part.length;
-        if(size>(scan?12582912:512000)) {res.writeHead(413).end();return;}
+        if(size>(scan?12582912:req.url==='/api/kimi'?3500000:512000)) {res.writeHead(413).end();return;}
         data.push(part);
       }
       const request=new Request('http://'+host+req.url,{method:req.method,headers:req.headers,body:size?Buffer.concat(data):undefined});
