@@ -152,3 +152,4 @@ After Vercel deploys, run `python3 scripts/verify-personas.py` or `python3 scrip
 
 
 
+![Architecture](gradtwin-architecture.gif)
