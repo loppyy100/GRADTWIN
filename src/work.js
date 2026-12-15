@@ -36,6 +36,11 @@ function readWork(input) {
   const value=newWork();
   // A malformed or expired cache must never lock someone out of their workspace.
   const cache=input.studyCache;
+  const advice=input.guidance;
+  if(typeof advice?.id==='string'&&advice.id.length<48&&Number.isFinite(advice.saved)){
+    const data=checkedGuidance(advice.data,advice.data?.milestones?.length);
+    if(data)value.guidance={id:advice.id,saved:advice.saved,data};
+  }
   if(typeof cache?.id==='string'&&cache.id.length<48&&Number.isFinite(cache.saved)&&validSubjectCards(cache.cards)){
     value.studyCache={id:cache.id,saved:cache.saved,cards:cache.cards.map(pair=>pair.slice())};
   }

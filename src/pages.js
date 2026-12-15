@@ -34,7 +34,7 @@ let generation=0,toastTimer,jobDraft=null,comparedJob=null,resumeDraft=null;
 const pinged=new Set();
 
 function resetPages(){
-  generatedSubject=null;
+  generatedSubject=null;shownCareers=[];
   admissionsState={};
   deskMinute='';
   tourStep=-1;setupTheme='night';
@@ -334,6 +334,7 @@ function plannerPage(){
       <button data-action="previous" aria-label="Previous week">${icon('left',18)}</button>
       <button data-action="today">Today</button>
       <button data-action="next" aria-label="Next week">${icon('right',18)}</button></div></div>
+    ${guidanceSlot('planner')}
     ${weekStrip(selectedDay)}${taskList(onDay(selectedDay))}${weeklyAgenda()}
     </section><div class="stack"><section class="card"><h2>Coming up</h2>${upcoming.length?upcoming.map(t=>
     `<button class="later" data-action="day" data-day="${t.when.slice(0,10)}">${esc(t.title)}<small>${dateLabel(t.when.slice(0,10))} · ${t.when.slice(11)}</small></button>`).join(''):'<p>No upcoming items after this date.</p>'}</section>
@@ -516,6 +517,7 @@ function careerPage(){
   const w=profile.work;
   return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(discoveries.jobs?.country||profile.country)}</h2>
     <button class="inline" data-action="rankCareers">${icon('radar',16)} Explore career matches</button></div>
+    ${guidanceSlot('career')}
     ${discoveryForm('jobs')}<div id="search-results" aria-live="polite">${searchCards('jobs')}</div></section>
     <div class="columns balanced">
     <form class="card data-form stack" id="job-form">
@@ -553,6 +555,7 @@ function resumePage(){
   const w=resumeDraft||profile.work;
   return `<div class="columns balanced"><form class="card stack data-form" id="resume-form">
     <div class="row"><h2>Build your résumé</h2>${link('profile','Education details')}</div>
+    ${guidanceSlot('resume')}
     ${resumeKeys.map(([key,label,placeholder,rows,max])=>`<label>${label}<textarea name="${key}" placeholder="${placeholder}" rows="${rows}" maxlength="${max}">${esc(w[key])}</textarea></label>`).join('')}
     <button class="primary">Save résumé</button><button class="inline" type="button" data-action="polish">${icon('spark',18)}Improve a project with TOBULUS</button>
     </form><div class="stack">
@@ -609,6 +612,7 @@ function panelPage(){
   const problem=reviewProblem(blindText(profile));
   return `<section class="card panel-summary">
     <div><h2>${esc(profile.role||profile.major)}</h2>
+    ${guidanceSlot('resume')}
     <p>${examples?'These five examples use Alex’s original résumé. They are prewritten and carry no AI scores.':'One AI model reviews your résumé from five perspectives. Each review uses a separate prompt and the same text. Scores are for coaching.'}</p>
     <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('interview','Practice interview')}</div></div>
     <div>${examples?'<strong class="example-label">Example feedback</strong>':avg!==null?`<strong class="average">${avg}<small>/100</small></strong>`:`<strong>${reviews.length} of 5 reviews</strong>`}
@@ -712,7 +716,8 @@ function pageAction(action,button){
   if(jobAction(action,button))return true;
   if(action==='rankCareers'){showRoles();return true;}
   if(action==='roleJobs'||action==='roleProject'){
-    const choice=recommendRoles(profile)[Number(button.dataset.index)];
+    const choice=shownCareers[Number(button.dataset.index)];
+    if(!choice)return true;
     dialog.close();
     if(action==='roleJobs')searchCampus('jobs',choice.role);
     else if(addExtra(Number(profile.year),choice.exercise))navigate('roadmap');

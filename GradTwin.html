@@ -2296,6 +2296,11 @@ function readWork(input) {
   const value=newWork();
   // A malformed or expired cache must never lock someone out of their workspace.
   const cache=input.studyCache;
+  const advice=input.guidance;
+  if(typeof advice?.id==='string'&&advice.id.length<48&&Number.isFinite(advice.saved)){
+    const data=checkedGuidance(advice.data,advice.data?.milestones?.length);
+    if(data)value.guidance={id:advice.id,saved:advice.saved,data};
+  }
   if(typeof cache?.id==='string'&&cache.id.length<48&&Number.isFinite(cache.saved)&&validSubjectCards(cache.cards)){
     value.studyCache={id:cache.id,saved:cache.saved,cards:cache.cards.map(pair=>pair.slice())};
   }
@@ -2780,6 +2785,27 @@ function interviewIssue(answer){
   return null;
 }
 
+// Coaching suggestions are separate from real opportunities and reviewed work.
+function checkedGuidance(input,years){
+  if(!Number.isInteger(years)||years<1||years>12||!Array.isArray(input?.milestones)||
+    input.milestones.length!==years||!Array.isArray(input.careers)||!input.careers.length||input.careers.length>4)return null;
+  function field(value,limit=240){
+    if(typeof value!=='string'||value.length>limit||/https?:|<[^>]+>|\b(?:deadline|apply by|guaranteed|hiring now)\b|20\d\d-\d\d-/i.test(value))return '';
+    return value.replace(/[*`#|]/g,'').replace(/\s+/g,' ').trim();
+  }
+  const guide={};
+  for(const key of ['practice','library','interview','resume','planner','grades']){
+    guide[key]=field(input[key]);
+    if(!guide[key])return null;
+  }
+  guide.milestones=input.milestones.map(m=>field(m));
+  guide.careers=input.careers.map(c=>({role:field(c?.role,90),reasons:field(c?.reasons),exercise:field(c?.exercise),missing:[]}));
+  if(guide.milestones.some(x=>!x)||new Set(guide.milestones).size!==years||
+    guide.careers.some(c=>!c.role||!c.reasons||!c.exercise)||
+    new Set(guide.careers.map(c=>c.role.toLowerCase())).size!==guide.careers.length)return null;
+  return guide;
+}
+
 // The model transcribes periods as P1 … P12. Only the student’s clock table supplies times.
 const timetableFields={
   day:{type:'string',enum:['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','']},
@@ -3196,15 +3222,57 @@ function subjectPrompts(){
     ['Where could a method from '+subject+' give a misleading result?','Describe the method, an assumption it depends on and a case where that assumption breaks.']
   ]];
 }
+function activeGuidance(){
+  return generatedSubject?.work===profile?.work?generatedSubject?.guide:null;
+}
+function guideOrigin(){
+  return generatedSubject?.guideCached?'Cached':'Live';
+}
+function guidanceLine(field){
+  const guide=activeGuidance();
+  const note=field==='career'?guide?.careers[0]?.reasons:guide?.[field];
+  if(!note)return '';
+  const label=field==='career'?guide.careers[0].role:field==='interview'?'Warm-up':field==='resume'?'Evidence to collect':'Study suggestion';
+  return `<small>Kimi · ${guideOrigin()} · ${esc(label)}</small><p>${esc(note)}</p>`;
+}
+function guidanceSlot(field){
+  return `<div data-guidance="${field}">${guidanceLine(field)}</div>`;
+}
+function prepareGuidance(state,context){
+  const {id,work,enabled}=state;
+  const years=Number(profile.duration)-Number(profile.year)+1;
+  const cache=work.guidance;
+  if(cache?.id===id&&cache.saved>Date.now()-7*86400000&&cache.saved<=Date.now()){
+    state.guide=checkedGuidance(cache.data,years);
+    if(state.guide){state.guideCached=true;return;}
+  }
+  delete work.guidance;
+  if(!enabled)return;
+  const brief=JSON.stringify({...context,school:profile.school,country:profile.country});
+  state.guiding=askKimi({activity:'guidance',brief,years}).then(({data})=>{
+    if(generatedSubject!==state||profile?.work!==work||!work.daily)return;
+    const guide=checkedGuidance(data,years);
+    if(!guide)return;
+    state.guide=guide;
+    work.guidance={id,saved:Date.now(),data:guide};
+    persist();
+    if(editing)return;
+    // Update only the read-only suggestions. Leave open forms and drafts intact.
+    for(const slot of document.querySelectorAll('[data-guidance]'))slot.innerHTML=guidanceLine(slot.dataset.guidance);
+    if(route==='roadmap'&&!roadRequest&&!dialog.open)render();
+    if(route==='home')drawFeed();
+  }).catch(()=>{});
+}
 function prepareSubject(retry=false){
   if(!profile?.work||editing)return;
-  const {major,school,country,work}=profile,context=studyContext();
+  const {school,country,work}=profile,context=studyContext();
   const id=sourceHash(JSON.stringify([country,school,context]));
   const enabled=!!(work.daily&&!isFile()&&window.location);
   const old=generatedSubject;
   if(old?.work===work&&old.id===id&&old.enabled===enabled&&(!retry||old.pending||old.cards))return;
   if(old?.id!==id&&['generated','practice'].includes(deck))resetReview();
   const state=generatedSubject={id,work,enabled,cards:null};
+  prepareGuidance(state,context);
   const cache=work.studyCache;
   if(cache?.id===id&&cache.saved>Date.now()-30*86400000&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
     state.cards=cache.cards;state.cached=true;return;
@@ -5075,9 +5143,14 @@ function recommendRoles(student){
   }
   return options.slice(0,3);
 }
+let shownCareers=[];
 function showRoles(){
-  modal('Career matches',`<p>Examples ranked by major, career goal, coursework and résumé terms. A skill in a project counts twice as much as a mention in a skills list.</p>
-  ${recommendRoles(profile).map((item,i)=>`<div class="tracker">
+  const guide=activeGuidance();
+  shownCareers=guide?.careers||recommendRoles(profile);
+  const source=guide?'Kimi · '+guideOrigin()+' · Career ideas based on your field, courses and goals. Check actual openings in Career Radar.':
+    'Local examples ranked by major, career goal, coursework and résumé terms. A skill in a project counts twice as much as a mention in a skills list.';
+  modal('Career matches',`<p>${source}</p>
+  ${shownCareers.map((item,i)=>`<div class="tracker">
     <strong>${i+1}. ${esc(item.role)}</strong><small>${esc(item.reasons)}</small>
     ${item.missing.length?`<small>Explore · ${esc(item.missing.slice(0,2).join(', '))}</small>`:''}
     <p>${esc(item.exercise)}</p>
@@ -5216,6 +5289,7 @@ function gradesPage(){
     .sort((a,b)=>Number(a.course.final)-Number(b.course.final));
   const termStats=gradeStats({...g,priorCredits:0,subjects:list.map(x=>x.course)});
   return `<section class="card gpa-summary">
+    ${guidanceSlot('grades')}
     <div class="row"><h2>GPA monitor</h2><button class="inline" data-action="gradeSettings">${icon('edit',16)}Scale & targets</button></div>
     <div class="gpa-stats">
       <div><small>Confirmed GPA</small><strong>${gradeNumber(s.confirmed)}</strong><small>${Number(s.credits.toFixed(2))} completed credits</small></div>
@@ -5507,8 +5581,9 @@ function personalItems(){
   const [,name,cards]=reviewChoices()[0],index=cardQueue(cards,w.recalls)[0]?.i??0;
   if(cards.length)items.push({tab:'study',title:cards[index][0],origin:reviewChoices()[0][0]==='generated'?(generatedSubject.cached?'Cached':'Live'):'Local',label:'Daily recall · '+name,
     text:'Try answering from memory before checking the card.',actions:`<button class="inline" data-action="feedRecall" data-index="${index}">Practice card</button>`});
-  const challenge=studyChallenge(major);
-  items.push({...challenge,tab:'study',label:major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(challenge.title)}">Practice</button>`});
+  const guide=activeGuidance();
+  const challenge=guide?{title:'Practice '+major,text:guide.practice,origin:guideOrigin()}:studyChallenge(major);
+  items.push({...challenge,tab:'study',label:guide?'Kimi · '+guideOrigin()+' · Practice':major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(guide?.practice||challenge.title)}">Practice</button>`});
   const missing=g.subjects.findIndex(c=>!c.final&&c.credits>0&&c.points===null);
   if(missing!==-1)items.push({tab:'study',title:g.subjects[missing].name,label:'Grade pending',
     text:'These credits are missing from your estimate.',actions:`<button class="inline" data-action="subjectEdit" data-index="${missing}">Update subject</button>`});
@@ -5623,12 +5698,12 @@ function feedAction(action,button){
     case 'feedJump':$('#feed-title').focus();$('#daily-feed').scrollIntoView({block:'start'});break;
     case 'feedTab':feedFilter=key;drawFeed();$('#feed-body [aria-pressed=true]')?.focus({preventScroll:true});break;
     case 'feedPractice':openStudy(button.dataset.topic);break;
-    case 'feedRefresh':loadFeed(true);break;
+    case 'feedRefresh':prepareSubject(true);loadFeed(true);break;
     case 'feedSettings':modal('Daily feed',`<form class="stack data-form" id="feed-form">
       <p>${esc(profile.school)} · ${esc(profile.country)}</p>
       <label>City or region<input name="region" maxlength="80" placeholder="${esc(regionalName()||profile.country)}" value="${esc(profile.work.region)}"></label>
-      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news, school photos and flashcards</label>
-      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Kimi receives your year, goals and course titles for flashcards. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
+      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news, school photos, flashcards and coaching ideas</label>
+      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Kimi receives your year, goals and course titles for flashcards and suggestions. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
     case 'feedRecall':deck='';cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
     case 'map':{const item=resultList(kind)[index];if(item)showMap(item,kind);break;}
@@ -5977,7 +6052,15 @@ function weeklyPractice(){
     `<button class="inline" data-action="findTime" data-title="${esc(title)}">Find study time</button>`}
     ${alert?`<button class="inline" data-action="testNew" data-index="${alert.index}">Log a result</button>`:link('resume','Document project')}</div></section>`;
 }
+function suggestedMilestones(){
+  if(roadNotice||roadRequest)return yearTips;
+  const guide=activeGuidance();
+  if(!guide)return [];
+  return guide.milestones.map((title,i)=>({year:+profile.year+i,title}))
+    .filter(t=>!profile.work.milestones.some(m=>m.year===t.year&&m.title===t.title));
+}
 function roadmapPage(){
+  const suggestions=suggestedMilestones();
   const n=+profile.duration,current=+profile.year;
   if(!activeYear||activeYear>n)activeYear=current;
   const all=Array.from({length:n},(_,i)=>yearPlan(i+1)),phase=all[activeYear-1];
@@ -5990,8 +6073,8 @@ function roadmapPage(){
     <div role="group" class="year-route" aria-label="Degree years">${all.map(p=>`<button data-action="pickYear" data-year="${p.year}" aria-pressed="${activeYear===p.year}">
       <span>Year ${p.year} ${p.year===current?'· Now':''}</span><strong>${p.label}</strong>
       <progress value="${p.done}" max="${p.goals.length}"></progress><small>${p.done} / ${p.goals.length} complete</small></button>`).join('')}</div>
-    <small role="status">${esc(roadNotice)}</small>
-    ${yearTips.length?`<section class="tip-list"><h3>Suggestions for your remaining years</h3>${yearTips.map(t=>`<div class="row"><span>Year ${t.year} · ${esc(t.title)}</span><button class="inline" data-action="acceptTip" data-year="${t.year}">Add milestone</button></div>`).join('')}</section>`:''}
+    <small role="status">${esc(roadNotice||(suggestions.length?'Kimi · '+guideOrigin()+' · Review before adding.':''))}</small>
+    ${suggestions.length?`<section class="tip-list"><h3>Suggestions for your remaining years</h3>${suggestions.map(t=>`<div class="row"><span>Year ${t.year} · ${esc(t.title)}</span><button class="inline" data-action="acceptTip" data-year="${t.year}">Add milestone</button></div>`).join('')}</section>`:''}
     </section>
     <div class="columns route-detail"><section class="card"><div class="row"><small>YEAR ${activeYear} · ${phase.done} COMPLETE</small>
       <button class="inline" data-action="milestoneNew">${icon('plus',16)}Add milestone</button></div>
@@ -6066,8 +6149,12 @@ function roadAction(action,button){
       <button class="primary">${isFile()?'Get built-in suggestions':'Suggest milestones'}</button></form>`);return true;
   }
   if(action==='acceptTip'){
-    const t=yearTips.find(t=>t.year===+year);
-    if(t&&addExtra(t.year,t.title)){yearTips=yearTips.filter(x=>x!==t);if(!yearTips.length)roadNotice='Suggestions added.';render();}
+    const t=suggestedMilestones().find(t=>t.year===+year);
+    if(t&&addExtra(t.year,t.title)){
+      yearTips=yearTips.filter(x=>x!==t);
+      if(!suggestedMilestones().length)roadNotice='Suggestions added.';
+      render();
+    }
     return true;
   }
   if(!action.startsWith('milestone'))return false;
@@ -6169,7 +6256,7 @@ function interviewPage(){
       <label class="scale-check"><input type="checkbox" name="local" ${isFile()?'checked disabled':''}>Use local practice only</label>
       <small>${isFile()?'Preview uses practice prompts and a wording checklist.':'Live mode sends this brief to Kimi for questions, then the brief, current question and your answer for each review. If unavailable, local practice takes over.'} Only summaries are saved to your profile.</small>
       <button class="primary">${icon('play',16)}Start interview</button></form>
-      <div class="stack"><section class="card interview-guide"><h2>One answer at a time</h2>
+      <div class="stack"><section class="card interview-guide"><h2>One answer at a time</h2>${guidanceSlot('interview')}
       <p>Give a specific example. Say what you did, why you chose it and how you checked the result.</p>
       <p>Get feedback, retry the same question or turn the next step into a study block.</p>
       <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('panel','Blind Panel')}</div></section>${summary}</div></div>`;
@@ -6373,6 +6460,7 @@ function libraryPage(){
       <button class="primary compact" data-action="fileNew">${icon('plus',17)}Upload files</button></div></div>
     <p>${guest?guestId&&window.indexedDB?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
+    ${guidanceSlot('library')}
     <div class="library-tools data-form"><input id="file-search" type="search" placeholder="Find a reading or assignment" aria-label="Search materials" value="${esc(libraryQuery)}">
     <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option value="${esc(c)}" ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   </section>
@@ -6719,7 +6807,7 @@ let generation=0,toastTimer,jobDraft=null,comparedJob=null,resumeDraft=null;
 const pinged=new Set();
 
 function resetPages(){
-  generatedSubject=null;
+  generatedSubject=null;shownCareers=[];
   admissionsState={};
   deskMinute='';
   tourStep=-1;setupTheme='night';
@@ -7019,6 +7107,7 @@ function plannerPage(){
       <button data-action="previous" aria-label="Previous week">${icon('left',18)}</button>
       <button data-action="today">Today</button>
       <button data-action="next" aria-label="Next week">${icon('right',18)}</button></div></div>
+    ${guidanceSlot('planner')}
     ${weekStrip(selectedDay)}${taskList(onDay(selectedDay))}${weeklyAgenda()}
     </section><div class="stack"><section class="card"><h2>Coming up</h2>${upcoming.length?upcoming.map(t=>
     `<button class="later" data-action="day" data-day="${t.when.slice(0,10)}">${esc(t.title)}<small>${dateLabel(t.when.slice(0,10))} · ${t.when.slice(11)}</small></button>`).join(''):'<p>No upcoming items after this date.</p>'}</section>
@@ -7201,6 +7290,7 @@ function careerPage(){
   const w=profile.work;
   return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(discoveries.jobs?.country||profile.country)}</h2>
     <button class="inline" data-action="rankCareers">${icon('radar',16)} Explore career matches</button></div>
+    ${guidanceSlot('career')}
     ${discoveryForm('jobs')}<div id="search-results" aria-live="polite">${searchCards('jobs')}</div></section>
     <div class="columns balanced">
     <form class="card data-form stack" id="job-form">
@@ -7238,6 +7328,7 @@ function resumePage(){
   const w=resumeDraft||profile.work;
   return `<div class="columns balanced"><form class="card stack data-form" id="resume-form">
     <div class="row"><h2>Build your résumé</h2>${link('profile','Education details')}</div>
+    ${guidanceSlot('resume')}
     ${resumeKeys.map(([key,label,placeholder,rows,max])=>`<label>${label}<textarea name="${key}" placeholder="${placeholder}" rows="${rows}" maxlength="${max}">${esc(w[key])}</textarea></label>`).join('')}
     <button class="primary">Save résumé</button><button class="inline" type="button" data-action="polish">${icon('spark',18)}Improve a project with TOBULUS</button>
     </form><div class="stack">
@@ -7294,6 +7385,7 @@ function panelPage(){
   const problem=reviewProblem(blindText(profile));
   return `<section class="card panel-summary">
     <div><h2>${esc(profile.role||profile.major)}</h2>
+    ${guidanceSlot('resume')}
     <p>${examples?'These five examples use Alex’s original résumé. They are prewritten and carry no AI scores.':'One AI model reviews your résumé from five perspectives. Each review uses a separate prompt and the same text. Scores are for coaching.'}</p>
     <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('interview','Practice interview')}</div></div>
     <div>${examples?'<strong class="example-label">Example feedback</strong>':avg!==null?`<strong class="average">${avg}<small>/100</small></strong>`:`<strong>${reviews.length} of 5 reviews</strong>`}
@@ -7397,7 +7489,8 @@ function pageAction(action,button){
   if(jobAction(action,button))return true;
   if(action==='rankCareers'){showRoles();return true;}
   if(action==='roleJobs'||action==='roleProject'){
-    const choice=recommendRoles(profile)[Number(button.dataset.index)];
+    const choice=shownCareers[Number(button.dataset.index)];
+    if(!choice)return true;
     dialog.close();
     if(action==='roleJobs')searchCampus('jobs',choice.role);
     else if(addExtra(Number(profile.year),choice.exercise))navigate('roadmap');
@@ -7846,7 +7939,7 @@ function info(type) {
   const location = local?'Password-protected profiles are encrypted in this browser. Online guest profiles, chats and files are saved here without a password. End your guest session before handing over a shared device.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
-    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. Automatic flashcards share your field, program length, year, course titles, career target and goals with Kimi. Your profile stores this deck for up to 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
+    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. Automatic flashcards share your field, program length, year, course titles, career target and goals with Kimi. Your profile stores this deck for up to 30 days. Kimi also uses these fields, school and country for coaching suggestions, cached in your profile for up to seven days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Custom roadmap and interview requests share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
     <button type="button" class="primary" data-action="close">Got it</button>`);
 }
 

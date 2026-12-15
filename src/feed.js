@@ -49,8 +49,9 @@ function personalItems(){
   const [,name,cards]=reviewChoices()[0],index=cardQueue(cards,w.recalls)[0]?.i??0;
   if(cards.length)items.push({tab:'study',title:cards[index][0],origin:reviewChoices()[0][0]==='generated'?(generatedSubject.cached?'Cached':'Live'):'Local',label:'Daily recall · '+name,
     text:'Try answering from memory before checking the card.',actions:`<button class="inline" data-action="feedRecall" data-index="${index}">Practice card</button>`});
-  const challenge=studyChallenge(major);
-  items.push({...challenge,tab:'study',label:major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(challenge.title)}">Practice</button>`});
+  const guide=activeGuidance();
+  const challenge=guide?{title:'Practice '+major,text:guide.practice,origin:guideOrigin()}:studyChallenge(major);
+  items.push({...challenge,tab:'study',label:guide?'Kimi · '+guideOrigin()+' · Practice':major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(guide?.practice||challenge.title)}">Practice</button>`});
   const missing=g.subjects.findIndex(c=>!c.final&&c.credits>0&&c.points===null);
   if(missing!==-1)items.push({tab:'study',title:g.subjects[missing].name,label:'Grade pending',
     text:'These credits are missing from your estimate.',actions:`<button class="inline" data-action="subjectEdit" data-index="${missing}">Update subject</button>`});
@@ -165,12 +166,12 @@ function feedAction(action,button){
     case 'feedJump':$('#feed-title').focus();$('#daily-feed').scrollIntoView({block:'start'});break;
     case 'feedTab':feedFilter=key;drawFeed();$('#feed-body [aria-pressed=true]')?.focus({preventScroll:true});break;
     case 'feedPractice':openStudy(button.dataset.topic);break;
-    case 'feedRefresh':loadFeed(true);break;
+    case 'feedRefresh':prepareSubject(true);loadFeed(true);break;
     case 'feedSettings':modal('Daily feed',`<form class="stack data-form" id="feed-form">
       <p>${esc(profile.school)} · ${esc(profile.country)}</p>
       <label>City or region<input name="region" maxlength="80" placeholder="${esc(regionalName()||profile.country)}" value="${esc(profile.work.region)}"></label>
-      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news, school photos and flashcards</label>
-      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Kimi receives your year, goals and course titles for flashcards. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
+      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news, school photos, flashcards and coaching ideas</label>
+      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Kimi receives your year, goals and course titles for flashcards and suggestions. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
     case 'feedRecall':deck='';cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
     case 'map':{const item=resultList(kind)[index];if(item)showMap(item,kind);break;}

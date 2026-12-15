@@ -56,15 +56,57 @@ function subjectPrompts(){
     ['Where could a method from '+subject+' give a misleading result?','Describe the method, an assumption it depends on and a case where that assumption breaks.']
   ]];
 }
+function activeGuidance(){
+  return generatedSubject?.work===profile?.work?generatedSubject?.guide:null;
+}
+function guideOrigin(){
+  return generatedSubject?.guideCached?'Cached':'Live';
+}
+function guidanceLine(field){
+  const guide=activeGuidance();
+  const note=field==='career'?guide?.careers[0]?.reasons:guide?.[field];
+  if(!note)return '';
+  const label=field==='career'?guide.careers[0].role:field==='interview'?'Warm-up':field==='resume'?'Evidence to collect':'Study suggestion';
+  return `<small>Kimi · ${guideOrigin()} · ${esc(label)}</small><p>${esc(note)}</p>`;
+}
+function guidanceSlot(field){
+  return `<div data-guidance="${field}">${guidanceLine(field)}</div>`;
+}
+function prepareGuidance(state,context){
+  const {id,work,enabled}=state;
+  const years=Number(profile.duration)-Number(profile.year)+1;
+  const cache=work.guidance;
+  if(cache?.id===id&&cache.saved>Date.now()-7*86400000&&cache.saved<=Date.now()){
+    state.guide=checkedGuidance(cache.data,years);
+    if(state.guide){state.guideCached=true;return;}
+  }
+  delete work.guidance;
+  if(!enabled)return;
+  const brief=JSON.stringify({...context,school:profile.school,country:profile.country});
+  state.guiding=askKimi({activity:'guidance',brief,years}).then(({data})=>{
+    if(generatedSubject!==state||profile?.work!==work||!work.daily)return;
+    const guide=checkedGuidance(data,years);
+    if(!guide)return;
+    state.guide=guide;
+    work.guidance={id,saved:Date.now(),data:guide};
+    persist();
+    if(editing)return;
+    // Update only the read-only suggestions. Leave open forms and drafts intact.
+    for(const slot of document.querySelectorAll('[data-guidance]'))slot.innerHTML=guidanceLine(slot.dataset.guidance);
+    if(route==='roadmap'&&!roadRequest&&!dialog.open)render();
+    if(route==='home')drawFeed();
+  }).catch(()=>{});
+}
 function prepareSubject(retry=false){
   if(!profile?.work||editing)return;
-  const {major,school,country,work}=profile,context=studyContext();
+  const {school,country,work}=profile,context=studyContext();
   const id=sourceHash(JSON.stringify([country,school,context]));
   const enabled=!!(work.daily&&!isFile()&&window.location);
   const old=generatedSubject;
   if(old?.work===work&&old.id===id&&old.enabled===enabled&&(!retry||old.pending||old.cards))return;
   if(old?.id!==id&&['generated','practice'].includes(deck))resetReview();
   const state=generatedSubject={id,work,enabled,cards:null};
+  prepareGuidance(state,context);
   const cache=work.studyCache;
   if(cache?.id===id&&cache.saved>Date.now()-30*86400000&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
     state.cards=cache.cards;state.cached=true;return;

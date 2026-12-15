@@ -34,9 +34,14 @@ function recommendRoles(student){
   }
   return options.slice(0,3);
 }
+let shownCareers=[];
 function showRoles(){
-  modal('Career matches',`<p>Examples ranked by major, career goal, coursework and résumé terms. A skill in a project counts twice as much as a mention in a skills list.</p>
-  ${recommendRoles(profile).map((item,i)=>`<div class="tracker">
+  const guide=activeGuidance();
+  shownCareers=guide?.careers||recommendRoles(profile);
+  const source=guide?'Kimi · '+guideOrigin()+' · Career ideas based on your field, courses and goals. Check actual openings in Career Radar.':
+    'Local examples ranked by major, career goal, coursework and résumé terms. A skill in a project counts twice as much as a mention in a skills list.';
+  modal('Career matches',`<p>${source}</p>
+  ${shownCareers.map((item,i)=>`<div class="tracker">
     <strong>${i+1}. ${esc(item.role)}</strong><small>${esc(item.reasons)}</small>
     ${item.missing.length?`<small>Explore · ${esc(item.missing.slice(0,2).join(', '))}</small>`:''}
     <p>${esc(item.exercise)}</p>

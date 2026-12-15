@@ -35,3 +35,24 @@ export function interviewIssue(answer){
   }
   return null;
 }
+
+// Coaching suggestions are separate from real opportunities and reviewed work.
+export function checkedGuidance(input,years){
+  if(!Number.isInteger(years)||years<1||years>12||!Array.isArray(input?.milestones)||
+    input.milestones.length!==years||!Array.isArray(input.careers)||!input.careers.length||input.careers.length>4)return null;
+  function field(value,limit=240){
+    if(typeof value!=='string'||value.length>limit||/https?:|<[^>]+>|\b(?:deadline|apply by|guaranteed|hiring now)\b|20\d\d-\d\d-/i.test(value))return '';
+    return value.replace(/[*`#|]/g,'').replace(/\s+/g,' ').trim();
+  }
+  const guide={};
+  for(const key of ['practice','library','interview','resume','planner','grades']){
+    guide[key]=field(input[key]);
+    if(!guide[key])return null;
+  }
+  guide.milestones=input.milestones.map(m=>field(m));
+  guide.careers=input.careers.map(c=>({role:field(c?.role,90),reasons:field(c?.reasons),exercise:field(c?.exercise),missing:[]}));
+  if(guide.milestones.some(x=>!x)||new Set(guide.milestones).size!==years||
+    guide.careers.some(c=>!c.role||!c.reasons||!c.exercise)||
+    new Set(guide.careers.map(c=>c.role.toLowerCase())).size!==guide.careers.length)return null;
+  return guide;
+}

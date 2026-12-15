@@ -44,6 +44,7 @@ function gradesPage(){
     .sort((a,b)=>Number(a.course.final)-Number(b.course.final));
   const termStats=gradeStats({...g,priorCredits:0,subjects:list.map(x=>x.course)});
   return `<section class="card gpa-summary">
+    ${guidanceSlot('grades')}
     <div class="row"><h2>GPA monitor</h2><button class="inline" data-action="gradeSettings">${icon('edit',16)}Scale & targets</button></div>
     <div class="gpa-stats">
       <div><small>Confirmed GPA</small><strong>${gradeNumber(s.confirmed)}</strong><small>${Number(s.credits.toFixed(2))} completed credits</small></div>

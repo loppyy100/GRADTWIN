@@ -75,7 +75,7 @@ function interviewPage(){
       <label class="scale-check"><input type="checkbox" name="local" ${isFile()?'checked disabled':''}>Use local practice only</label>
       <small>${isFile()?'Preview uses practice prompts and a wording checklist.':'Live mode sends this brief to Kimi for questions, then the brief, current question and your answer for each review. If unavailable, local practice takes over.'} Only summaries are saved to your profile.</small>
       <button class="primary">${icon('play',16)}Start interview</button></form>
-      <div class="stack"><section class="card interview-guide"><h2>One answer at a time</h2>
+      <div class="stack"><section class="card interview-guide"><h2>One answer at a time</h2>${guidanceSlot('interview')}
       <p>Give a specific example. Say what you did, why you chose it and how you checked the result.</p>
       <p>Get feedback, retry the same question or turn the next step into a study block.</p>
       <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('panel','Blind Panel')}</div></section>${summary}</div></div>`;

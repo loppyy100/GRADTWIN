@@ -94,6 +94,7 @@ function libraryPage(){
       <button class="primary compact" data-action="fileNew">${icon('plus',17)}Upload files</button></div></div>
     <p>${guest?guestId&&window.indexedDB?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
+    ${guidanceSlot('library')}
     <div class="library-tools data-form"><input id="file-search" type="search" placeholder="Find a reading or assignment" aria-label="Search materials" value="${esc(libraryQuery)}">
     <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option value="${esc(c)}" ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   </section>

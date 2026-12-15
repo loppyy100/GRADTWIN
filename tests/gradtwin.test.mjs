@@ -8,7 +8,7 @@ import {runInNewContext,Script} from 'node:vm';
 import worker from '../dist/server/index.js';
 import {localRequest,demoHosts} from '../server.mjs';
 const source = file=>readFileSync(file,'utf8');
-const shared = source('src/countries.js')+'\n'+source('src/model.js')+'\n'+source('src/work.js');
+const shared = source('src/countries.js')+'\n'+source('src/model.js')+'\n'+source('src/work.js')+'\n'+source('src/evidence.js').replace(/^export /gm,'');
 const student = {
   name:'Student Example',school:'Example University',country:'Ghana',age:'19',
   major:'Computer Science',duration:'4',year:'2',goals:['career','people','events','resume'],role:'Engineer'
@@ -122,7 +122,7 @@ function uiContext(webFetch,location,preview=false,AudioContext){
     setTimeout:fn=>{queueMicrotask(fn);},clearTimeout(){}};
   return runInNewContext(scriptContent(source(preview?'GradTwin-preview.html':'GradTwin.html')).replace(/boot\(\);\s*$/,'')+
     '\n;({boot,events,navigate,room,loadFeed,showMap,tabbyPose,forecast,yearPlan,simulate:()=>scenario,interview:()=>practice,readFile:getMaterial,useFile,submitHomework,mailFiles,gmailMessage,reviewLetter,doc:document,win:window,tickSession,toggleRadio,submitChat,runPanel,searchCampus,sampleWorkspace,importProfile,store:localStorage,pageAction,saveTask,saveResume,rememberForm,profile:()=>profile,persisted:()=>saving,showStep,savePrompt,signIn,finish,storeLocal,unlock,clearProfile,'+
-    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList,currentDeck,subjectReady:()=>generatedSubject?.ready,persist})',ctx);
+    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList,currentDeck,subjectReady:()=>Promise.all([generatedSubject?.ready,generatedSubject?.guiding]),persist})',ctx);
 }
 
 test('Setup, optional guest path, and dashboard render the entered details',async()=>{
@@ -216,7 +216,7 @@ function localFetch(env,transport) {
 // Isolate request-count assertions for user-initiated workflows from background generation.
 function interactiveFetch(env,transport){
   const request=localFetch(env,transport);
-  return (url,init)=>url==='/api/kimi'&&init?.body&&JSON.parse(init.body).activity==='flashcards'
+  return (url,init)=>url==='/api/kimi'&&init?.body&&['flashcards','guidance'].includes(JSON.parse(init.body).activity)
     ?Response.json({error:'No automatic deck for this test'},{status:503}):request(url,init);
 }
 const modelReply=content=>Response.json({choices:[{message:{content}}]});
@@ -1345,7 +1345,7 @@ test('Campus photos must have a Commons source, attribution and landscape format
   work.photo='data:text/html,arbitrary';assert.equal(model.readProfile({...student,work}),null);
 });
 
-const features=runInNewContext([shared,source('src/evidence.js').replace(/^export /gm,''),...['today','grades','career','admissions','interview','study','search'].map(n=>source('src/'+n+'.js')),
+const features=runInNewContext([shared,...['today','grades','career','admissions','interview','study','search'].map(n=>source('src/'+n+'.js')),
   ';({dailySnapshot,openBlocks,forecastResults,scoreTrend,recommendRoles,resumeSignals,localChecklist,nextProbe,cardQueue,recallKey,practiceComparison,eventFit})'
 ].join('\n'),{...web,document:{addEventListener(){}},setInterval(){},profile:{work:{tasks:[{when:'2027-03-01T10:00',kind:'Class',title:'Lab'}]}},icon:()=>'',esc:s=>s});
 test('Next up distinguishes a current class, a missed task and the next day',()=>{
@@ -1933,6 +1933,7 @@ test('Every major uses Kimi with actual year, course titles and goals and sends 
     const requests=[];
     const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
       const body=JSON.parse(init.body);
+      if(body.messages[0].content.includes('coaching plan'))return modelReply('{}');
       requests.push(body);
       return modelReply(body.messages[0].content.includes('flashcards')?JSON.stringify({cards:modelCards(p.major)}):'Can you illustrate that idea with an example?');
     }),new URL(local+'/home'));
@@ -1960,7 +1961,10 @@ test('Every major uses Kimi with actual year, course titles and goals and sends 
 });
 test('Generated decks follow the profile through reload, course changes, privacy settings and account switches',async()=>{
   let calls=0;
-  const transport=localFetch(sampleEnv,async()=>modelReply(JSON.stringify({cards:modelCards('Poetry '+ ++calls)})));
+  const transport=interactiveGuidanceFreeFetch();
+  function interactiveGuidanceFreeFetch(){
+    return localFetch(sampleEnv,async(_,init)=>modelReply(init.body.includes('coaching plan')?'{}':JSON.stringify({cards:modelCards('Poetry '+ ++calls)})));
+  }
   const start=async(record)=>{
     const ui=uiContext(transport,new URL(local+'/home'));
     if(record)ui.store.setItem('gradtwin.guest.v1',record);
@@ -2302,4 +2306,45 @@ test('Timetable review suggests only future study slots with buffers around comb
   assert.deepEqual(Array.from(slots,s=>[s.date,s.time,s.end]),[['2027-01-04','12:25','12:50'],['2027-01-05','09:50','10:15']]);
   assert.equal(schedule.classStudySlots(entries,existing,new Date('2027-01-05T11:30')).length,0);
   assert.equal(existing.length,1);assert.equal(schedule.classStudySlots([],existing).length,0);
+});
+
+const makeGuide=major=>({
+  practice:'Practice a concept in '+major,library:'Read a chapter on '+major,planner:'Plan two examples for '+major,
+  grades:'Test your understanding of '+major,interview:'Why this project in '+major+'?',resume:'Show evidence of '+major,
+  milestones:[1,2,3].map(i=>major+' project '+i),
+  careers:[{role:major+' assistant',reasons:'Use your '+major+' background',exercise:'Make a sample of '+major+' work'}]
+});
+test('Personal coaching arrives automatically without private evidence, stays advisory and survives reloading',async()=>{
+  for(const p of newFields){
+    const guide=makeGuide(p.major),requests=[];
+    const api=localFetch(sampleEnv,async(_,init)=>{
+      const body=JSON.parse(init.body);
+      const brief=JSON.parse(JSON.parse(body.messages[1].content).brief);requests.push(brief);
+      return modelReply(JSON.stringify(body.messages[0].content.includes('coaching plan')?guide:{cards:modelCards(brief.major)}));
+    });
+    const ui=uiContext(api,new URL(local+'/home'));await ui.boot();ui.guestMode();
+    ui.setDraft({...student,...p,work:{...logic.newWork(),projects:'Private project',tourSeen:true}});
+    await ui.finish();await ui.subjectReady();
+    assert.equal(requests.length,2);assert.doesNotMatch(JSON.stringify(requests),/Private project|Student Example/);
+    assert.ok(requests.some(b=>b.school===p.school&&b.country===p.country));
+    assert.ok(ui.dailyItems().some(c=>c.text===guide.practice));
+    for(const [page,key] of Object.entries({library:'library',resume:'resume',panel:'resume',interview:'interview',grades:'grades',planner:'planner'})){
+      ui.navigate(page);assert.ok(ui.body.innerHTML.includes(guide[key]),page);
+    }
+    ui.navigate('career');click(ui,'rankCareers');assert.ok(ui.modal.innerHTML.includes(guide.careers[0].reasons));
+    click(ui,'close');ui.navigate('roadmap');assert.ok(ui.body.innerHTML.includes(guide.milestones[0]));
+    assert.equal(ui.profile().work.milestones.length,0);assert.equal(ui.profile().work.projects,'Private project');
+    click(ui,'acceptTip',{year:'2'});assert.equal(ui.profile().work.milestones[0].title,guide.milestones[0]);
+    const next=uiContext(api,new URL(local+'/roadmap'));next.store.setItem('gradtwin.guest.v1',ui.store.getItem('gradtwin.guest.v1'));
+    await next.boot();await next.subjectReady();assert.equal(requests.length,2);
+    assert.match(next.body.innerHTML,/Kimi · Cached/);assert.ok(next.body.innerHTML.includes(guide.milestones[1]));
+    assert.equal(next.profile().work.milestones.length,1);
+  }
+});
+test('Broken coaching responses cannot manufacture opportunities or overwrite study records',async()=>{
+  for(const invalid of [{practice:'Apply by 2028-11-01'},{milestones:['Unknown']},{careers:[{role:'Unverified'}]}]){
+    const response=await localFetch(sampleEnv,async()=>modelReply(JSON.stringify({...makeGuide('Biology'),...invalid})))('/api/kimi',
+      {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({activity:'guidance',years:3,brief:'Biology'})});
+    assert.equal(response.status,502);
+  }
 });

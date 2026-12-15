@@ -50,7 +50,15 @@ function weeklyPractice(){
     `<button class="inline" data-action="findTime" data-title="${esc(title)}">Find study time</button>`}
     ${alert?`<button class="inline" data-action="testNew" data-index="${alert.index}">Log a result</button>`:link('resume','Document project')}</div></section>`;
 }
+function suggestedMilestones(){
+  if(roadNotice||roadRequest)return yearTips;
+  const guide=activeGuidance();
+  if(!guide)return [];
+  return guide.milestones.map((title,i)=>({year:+profile.year+i,title}))
+    .filter(t=>!profile.work.milestones.some(m=>m.year===t.year&&m.title===t.title));
+}
 function roadmapPage(){
+  const suggestions=suggestedMilestones();
   const n=+profile.duration,current=+profile.year;
   if(!activeYear||activeYear>n)activeYear=current;
   const all=Array.from({length:n},(_,i)=>yearPlan(i+1)),phase=all[activeYear-1];
@@ -63,8 +71,8 @@ function roadmapPage(){
     <div role="group" class="year-route" aria-label="Degree years">${all.map(p=>`<button data-action="pickYear" data-year="${p.year}" aria-pressed="${activeYear===p.year}">
       <span>Year ${p.year} ${p.year===current?'· Now':''}</span><strong>${p.label}</strong>
       <progress value="${p.done}" max="${p.goals.length}"></progress><small>${p.done} / ${p.goals.length} complete</small></button>`).join('')}</div>
-    <small role="status">${esc(roadNotice)}</small>
-    ${yearTips.length?`<section class="tip-list"><h3>Suggestions for your remaining years</h3>${yearTips.map(t=>`<div class="row"><span>Year ${t.year} · ${esc(t.title)}</span><button class="inline" data-action="acceptTip" data-year="${t.year}">Add milestone</button></div>`).join('')}</section>`:''}
+    <small role="status">${esc(roadNotice||(suggestions.length?'Kimi · '+guideOrigin()+' · Review before adding.':''))}</small>
+    ${suggestions.length?`<section class="tip-list"><h3>Suggestions for your remaining years</h3>${suggestions.map(t=>`<div class="row"><span>Year ${t.year} · ${esc(t.title)}</span><button class="inline" data-action="acceptTip" data-year="${t.year}">Add milestone</button></div>`).join('')}</section>`:''}
     </section>
     <div class="columns route-detail"><section class="card"><div class="row"><small>YEAR ${activeYear} · ${phase.done} COMPLETE</small>
       <button class="inline" data-action="milestoneNew">${icon('plus',16)}Add milestone</button></div>
@@ -139,8 +147,12 @@ function roadAction(action,button){
       <button class="primary">${isFile()?'Get built-in suggestions':'Suggest milestones'}</button></form>`);return true;
   }
   if(action==='acceptTip'){
-    const t=yearTips.find(t=>t.year===+year);
-    if(t&&addExtra(t.year,t.title)){yearTips=yearTips.filter(x=>x!==t);if(!yearTips.length)roadNotice='Suggestions added.';render();}
+    const t=suggestedMilestones().find(t=>t.year===+year);
+    if(t&&addExtra(t.year,t.title)){
+      yearTips=yearTips.filter(x=>x!==t);
+      if(!suggestedMilestones().length)roadNotice='Suggestions added.';
+      render();
+    }
     return true;
   }
   if(!action.startsWith('milestone'))return false;
