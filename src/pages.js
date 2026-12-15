@@ -608,7 +608,7 @@ function panelPage(){
   const problem=reviewProblem(blindText(profile));
   return `<section class="card panel-summary">
     <div><h2>${esc(profile.role||profile.major)}</h2>
-    <p>${examples?'These five examples use Alex’s original résumé. They are prewritten and carry no AI scores.':'Five independent reviewers use the same AI model. Each sees your text and a different brief. Scores are for coaching.'}</p>
+    <p>${examples?'These five examples use Alex’s original résumé. They are prewritten and carry no AI scores.':'One AI model reviews your résumé from five perspectives. Each review uses a separate prompt and the same text. Scores are for coaching.'}</p>
     <div class="links">${link('resume','Edit résumé')}${link('career','Compare a posting')}${link('interview','Practice interview')}</div></div>
     <div>${examples?'<strong class="example-label">Example feedback</strong>':avg!==null?`<strong class="average">${avg}<small>/100</small></strong>`:`<strong>${reviews.length} of 5 reviews</strong>`}
     ${available?`<button class="${!kimi.configured&&!examples?'primary compact':'inline'}" data-action="panelExamples" aria-pressed="${examples}" aria-controls="panel-cards">${examples?'Hide examples':'View example reviews'}</button>`:''}
@@ -630,8 +630,8 @@ function prepareReview(){
   if(problem)return toast(problem);
   if(!kimi.configured)return aiHelp();
   modal('Check the review text',`<form class="data-form stack" id="review-form"><p>Names, school and contact fields are omitted or masked automatically. Check for identifying details in your own text. Edits here apply only to this review.</p>
-    <label>Text shared with the reviewers<textarea id="evidence" rows="10" maxlength="19000" required>${esc(reviewDraft||blindText(profile))}</textarea></label>
-    <p>All five reviews must finish before your saved scores change.</p>
+    <label>Text for all five AI reviews<textarea id="evidence" rows="10" maxlength="19000" required>${esc(reviewDraft||blindText(profile))}</textarea></label>
+    <p>One model runs five reviews. Your saved scores change only when all five finish.</p>
     <p id="review-error" class="error" role="alert" hidden></p>
     <button class="primary">Run five reviews</button></form>`);
 }

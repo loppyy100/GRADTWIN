@@ -235,7 +235,7 @@ test('In-app links open different views on both file and HTTP URLs',async()=>{
   for(const loc of [new URL('file:///demo/GradTwin.html'),new URL(local+'/home')]){
     const ui=uiContext(localFetch({}),loc);
     await signInGuest(ui);
-    const pages={twin:'Ask about a lecture',planner:'Coming up',grades:'GPA monitor',library:'Learning Library',roadmap:'Road to graduation',interview:'Interview Prep',career:'Compare a job posting',resume:'Build your résumé',panel:'Five independent reviewers',campus:'Find events for',profile:'Student details',home:'Today’s plan'};
+    const pages={twin:'Ask about a lecture',planner:'Coming up',grades:'GPA monitor',library:'Learning Library',roadmap:'Road to graduation',interview:'Interview Prep',career:'Compare a job posting',resume:'Build your résumé',panel:'One AI model reviews',campus:'Find events for',profile:'Student details',home:'Today’s plan'};
     for(const [page,copy] of Object.entries(pages)){
       ui.events.click({target:{closest:()=>({dataset:{action:'nav',key:page}})},preventDefault(){}});
       assert.ok(ui.body.innerHTML.includes(copy),page);
@@ -2205,4 +2205,11 @@ test('Onboarding rejects flood strings and flags a missing goal on submit',async
   ui.events.submit({target:form,preventDefault(){}});
   assert.match(ui.el('#goals-error').textContent,/at least one goal/);
   assert.ok(!ui.modal.open);
+});
+
+test('Blind Panel explains that a single model provides the five reviews',async()=>{
+  const ui=uiContext(localFetch(sampleEnv,async()=>modelReply('')),new URL(local+'/panel'));
+  await ui.boot();await new Promise(resolve=>setImmediate(resolve));ui.sampleWorkspace();ui.navigate('panel');
+  assert.match(ui.body.innerHTML,/One AI model reviews/);assert.doesNotMatch(ui.body.innerHTML,/independent reviewers/);
+  click(ui,'prepareReview');assert.match(ui.modal.innerHTML,/One model runs five reviews/);
 });
