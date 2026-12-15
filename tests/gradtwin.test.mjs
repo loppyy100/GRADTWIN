@@ -8,7 +8,7 @@ import {runInNewContext,Script} from 'node:vm';
 import worker from '../dist/server/index.js';
 import {localRequest,demoHosts} from '../server.mjs';
 const source = file=>readFileSync(file,'utf8');
-const shared = source('src/countries.js')+'\n'+source('src/model.js')+'\n'+source('src/work.js')+'\n'+source('src/evidence.js').replace(/^export /gm,'');
+const shared = source('src/countries.js').replace(/^export .*;$/gm,'')+'\n'+source('src/model.js')+'\n'+source('src/work.js')+'\n'+source('src/evidence.js').replace(/^export /gm,'');
 const student = {
   name:'Student Example',school:'Example University',country:'Ghana',age:'19',
   major:'Computer Science',duration:'4',year:'2',goals:['career','people','events','resume'],role:'Engineer'
@@ -2347,4 +2347,21 @@ test('Broken coaching responses cannot manufacture opportunities or overwrite st
       {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({activity:'guidance',years:3,brief:'Biology'})});
     assert.equal(response.status,502);
   }
+});
+
+test('Location checks work across the country selector and recent publication dates are distinct from deadlines',async()=>{
+  const {locateSource,expiredSource}=await import('../src/discovery.js');
+  for(const country of ['Vietnam','Iceland','Tunisia','Peru','Slovakia','Jordan','Cameroon','Ecuador']){
+    assert.equal(locateSource('Job','Location: '+country,'Ghana','jobs'),null);
+    assert.equal(locateSource('Job','Location: '+country,country,'jobs'),country);
+  }
+  assert.equal(locateSource('Intern','Location: Hanoi, Vietnam','Vietnam','jobs'),'Hanoi, Vietnam');
+  const today=logic.dayKey(),yesterday=logic.shiftDay(today,-1),later=logic.shiftDay(today,8);
+  assert.equal(expiredSource('Posted on '+yesterday+' · Apply by '+later,'jobs',today),false);
+  assert.equal(expiredSource('Posted '+logic.shiftDay(today,-70),'jobs',today),true);
+  const result=await postSearch(searchEnv,{kind:'jobs',country:'Vietnam',topic:'Architect',refresh:true},async url=>
+    url.includes('tavily')?Response.json({results:['Posted on','Apply by','Start date'].map((label,i)=>({
+      title:'Architect at Studio '+i,url:'https://studio.example/'+i,content:'Location: Hanoi, Vietnam. '+label+' '+yesterday+'. Apply by '+later
+    }))}):modelReply('{"cards":[]}'));
+  assert.equal(result.cards.length,1);assert.equal(result.cards[0].time,later);
 });

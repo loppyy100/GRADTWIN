@@ -250,3 +250,4 @@ const countries = [
   "Zambia",
   "Zimbabwe"
 ];
+export {countries};

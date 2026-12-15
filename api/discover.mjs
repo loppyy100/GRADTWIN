@@ -17,7 +17,8 @@ function extractSourceDates(text){
       !/(?:tentative|approximate|expected|unconfirmed|estimated|provisional|not confirmed|priority opens?|opening date|applications? open)[^.;]{0,35}$/i.test(prefix)&&
       !/^[\s,()[\]-]*(?:tentative|unconfirmed|subject to change|expected|provisional|opens?\b)/i.test(text.slice(m.index+m[0].length));
     const start=/(?:start(?:ing)? date|starts? on|commences?|入职时间)[^.;。]{0,20}$/i.test(prefix);
-    dates.push({date,closing,start});
+    const published=/\b(?:posted|published|updated|posting date)\s*(?:on\s+)?[:·-]?\s*$/i.test(prefix);
+    dates.push({date,closing,start,published});
   }
   return dates;
 }
@@ -145,7 +146,7 @@ function jobEvidence(page,q){
   if(/(?:^\s*\d+\+?\s.*\bjobs\b|\b(?:jobs in|top \d+|job search results|resume examples|salary guide|internships in)\b)/i.test(page.title))return false;
   if(/\/(?:jobs\/search|search|jobsearch)(?:\/|$)/i.test(new URL(page.url).pathname))return false;
   const dates=extractSourceDates(text);
-  if(dates.some(d=>d.date<q.today))return false;
+  if(dates.some(d=>d.date<q.today&&(!d.published||d.closing||d.start||Date.parse(q.today)-Date.parse(d.date)>30*86400000)))return false;
   return true;
 }
 function jobRank(card,q){

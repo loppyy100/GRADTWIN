@@ -5,7 +5,7 @@ const asset = path => readFileSync(path,'base64');
 const cmapDir='vendor/pdfjs/cmaps/';
 const maps=Object.fromEntries(readdirSync(cmapDir).filter(n=>n.endsWith('.bcmap')).map(n=>[n,asset(cmapDir+n)]));
 const pdfWorker=gzipSync(read('vendor/pdfjs/pdf.worker.min.mjs')+'\n'+read('src/pdf-reader.js').replace('__CMAPS__',()=>JSON.stringify(maps))).toString('base64');
-const model = read('src/countries.js')+'\n'+read('src/model.js')+'\n'+read('src/work.js')+'\n'+read('src/discovery.js').replace(/^export .*;$/gm,'')+'\n'+read('src/evidence.js').replace(/^export /gm,'')+'\n'+read('src/schedule-schema.js').replace(/^export .*;$/gm,'');
+const model = read('src/countries.js').replace(/^export .*;$/gm,'')+'\n'+read('src/model.js')+'\n'+read('src/work.js')+'\n'+read('src/discovery.js').replace(/^(?:import|export) .*;$/gm,'')+'\n'+read('src/evidence.js').replace(/^export /gm,'')+'\n'+read('src/schedule-schema.js').replace(/^export .*;$/gm,'');
 const shell = read('src/shell.html')
   .replace('__STYLE__',()=>['style','pages','lofi','path','paper','plus','journey','desk','day','student'].map(name=>read('src/'+name+'.css')).join('\n'))
   .replace('__STAGE__',()=>read('src/paper-stage.html'))

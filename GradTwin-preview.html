@@ -2207,6 +2207,7 @@ const countries = [
   "Zimbabwe"
 ];
 
+
 const focuses = {
   study: ['Study support', 'book'],
   plan: ['Time management', 'calendar'],
@@ -2595,6 +2596,7 @@ function gradeStats(g){
   return {credits,confirmed,projected,required,ongoing,unrated,alerts};
 }
 
+
 const discoveryTypes = {
   admissions:{label:'Admissions',icon:'cap'},
   updates:{label:'School',icon:'school'},
@@ -2659,8 +2661,12 @@ const locationFacts=[
   ['Singapore',/\bsingapore\b/i],['Germany',/\b(berlin|munich|germany)\b/i],['France',/\b(paris|france)\b/i],
   ['Japan',/\b(tokyo|japan)\b/i],['Ghana',/\b(accra|ghana)\b/i],['Kenya',/\b(nairobi|kenya)\b/i]
 ];
+const listedCountries=new Map(countries.map(c=>[c.toLowerCase(),c]));
+const countryPattern=new RegExp('(?<![\\p{L}\\p{N}])(?:'+countries.slice().sort((a,b)=>b.length-a.length)
+  .map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![\\p{L}\\p{N}])','giu');
 function locateSource(title,text,requested,kind,site=''){
-  const expected=locationFacts.find(([country])=>country.toLowerCase()===requested.replace(/^the /i,'').toLowerCase())?.[0]||requested;
+  const requestedKey=requested.replace(/^the /i,'').toLowerCase();
+  const expected=listedCountries.get(requestedKey)||locationFacts.find(([country])=>country.toLowerCase()===requestedKey)?.[0]||requested;
   const tagged=text.match(/(?:\blocation\b|\bbased in\b|\bworkplace\b|工作地点|工作城市)\s*[:：·|–-]?\s*([^\n.;|]{2,54})/i)?.[1];
   const remote=/\b(remote worldwide|worldwide remote|work from anywhere|open worldwide|all countries|globally remote)\b/i.test(title+' '+text);
   const chinese={上海:'Shanghai',北京:'Beijing',哈尔滨:'Harbin',深圳:'Shenzhen',中国:'China',香港:'Hong Kong'};
@@ -2671,10 +2677,16 @@ function locateSource(title,text,requested,kind,site=''){
       const m=segment.match(pattern)||(country==='United States'&&segment.match(/\bUS\b|\bU\.S\.(?:A\.)?/));
       return m?[{country,at:m.index,city:chinese[m[0]]||m[0]}]:[];
     }).sort((a,b)=>a.at-b.at);
+    for(const match of segment.matchAll(countryPattern)){
+      const country=listedCountries.get(match[0].toLowerCase());
+      if(!country||matches.some(m=>m.country===country))continue;
+      const city=segment===tagged&&segment.slice(0,match.index).match(/^([\p{L} .'-]{2,42}),\s*$/u)?.[1]||country;
+      matches.push({country,city,at:match.index});
+    }
     if(!matches.length)continue;
     const local=matches.find(x=>x.country===expected);
     const {country,city}=local||matches[0];
-    if(!local&&expected&&locationFacts.some(([c])=>c===expected)){
+    if(!local&&expected&&(listedCountries.has(requestedKey)||locationFacts.some(([c])=>c===expected))){
       if(kind==='jobs'&&remote)return 'Worldwide remote · '+country;
       if(['jobs','admissions','events','groups','regional'].includes(kind))return null;
     }
@@ -2707,6 +2719,9 @@ function listedDate(value){
 }
 // Apply the same expiry policy at discovery and when restoring public results.
 function expiredSource(text,kind,today){
+  // A posting timestamp is different from an application deadline or semester.
+  if(kind==='jobs')text=text.replace(/\b(?:posted|published|updated|date posted|posting date)\s*(?:on\s+)?[:·-]?\s*(20\d\d-\d\d-\d\d)\b/gi,
+    (label,date)=>date<=today&&Date.parse(today)-Date.parse(date)<=30*86400000?'':label);
   if(/\b(?:closed (?:for applications|vacancy|job|position)|(?:applications?|registration|position|vacancy|job|listing|opportunity|intake|posting)(?:\s+\w+){0,3}\s+(?:closed|filled|expired|ended|cancelled|canceled)|no longer (?:active|open|available|accepting|taking)|deadline (?:has )?passed|sold out|registration ended)\b|已截止|已结束|已过期|停止招聘/i.test(text))return true;
   if(!['jobs','admissions','events','regional'].includes(kind))return false;
   const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
