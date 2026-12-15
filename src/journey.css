@@ -1,7 +1,8 @@
 /* Tools on the study desk */
 .board-links,.board-links a,.file-stamp,.interview-wait,.attachment-list li,.mail-review h3{display:flex;align-items:center;gap:8px}
 .board-links{margin-top:15px;gap:10px 24px;flex-wrap:wrap}
-.board-links a{font-size:.91rem;color:#483452;font-weight:660}
+.board-links a{font-size:.91rem;color:var(--pine);font-weight:660}
+.path-board .board-links a{color:#483452}
 .board-links a:hover{text-decoration:underline}
 .page .card.journey-intro,.page .interview-guide{background:radial-gradient(ellipse at top right,#49324f,transparent 65%),#2d263c}
 .journey-intro .row small,.interview-start small+h2{margin:0 0 5px}
