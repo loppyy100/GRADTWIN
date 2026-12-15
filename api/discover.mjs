@@ -108,6 +108,7 @@ function directoryGroups(page,q){
 }
 function schoolResult(page,q){
   if(expiredSource(page.title,q.kind,q.today))return false;
+  if(q.kind==='groups'&&/\b(conferences?|journals?|publications?|summits?|proceedings|symposium|call for papers|research articles?)\b/i.test(page.title))return false;
   if(rejectedVenue(page.url)||/conference alerts|international conference on .+ and .+ \([A-Z-]{4,}\)/i.test(page.title))return false;
   const text=page.title+' '+page.text;
   if(q.kind==='admissions'&&/\b(applications? (?:have |are )?closed|intake closed|admissions? ended|applications? (?:are )?no longer accepted)\b|已截止/i.test(text))return false;
@@ -220,6 +221,8 @@ function assembleCards(entries,sources,q){
         if(!page.groups?.includes(name)&&dates.length&&dates.every(d=>d.date<q.today))continue;
         time='Check next meeting';
       }
+      if(q.kind==='groups'&&!page.groups?.includes(name)&&(!/\b(club|collective|society|team|societies|student union|association|council|chapter|ensemble|choir|orchestra|volunteers?|network|student group|student community)\b|社团|协会|俱乐部/i.test(name)||
+        /\b(journals?|conferences?|publications?|summits?|proceedings|symposium|seminars?|webinars?|workshops?)\b/i.test(name)))continue;
     }
     if(daily){
       const date=listedDate(time);
@@ -343,7 +346,7 @@ export async function discoverRequest(request,env,transport=fetch){
   const tavily=env.TAVILY_API_KEY?.trim(),config=settings(env);
   if(!tavily||!config.key&&q.kind!=='jobs')return response({mode:'unavailable',reason:'unconfigured',cards:[]});
   const key=JSON.stringify(q),cached=searchCache.get(key);
-  if(cached&&cached.until>Date.now()&&(!input.refresh||cached.pending))return response(await cached.result);
+  if(cached&&cached.until>Date.now()&&(!input.refresh||cached.pending))return response({...await cached.result,cached:true});
   const entry={pending:true,until:Date.now()+50000,result:runDiscovery(q,transport,config,tavily)
     .catch(()=>({mode:'unavailable',reason:'unavailable',cards:[]}))};
   if(searchCache.size>=160)searchCache.delete(searchCache.keys().next().value);

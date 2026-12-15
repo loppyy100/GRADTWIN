@@ -180,7 +180,7 @@ function resultList(kind){
   if(kind?.startsWith('feed-'))return feed.snapshot?.[kind.slice(5)]||[];
   if(kind==='updates'||kind==='regional')return feed[kind]?.cards||[];
   if(kind==='jobs')return jobCards();
-  return discoveries[kind]?.mode==='live'?discoveries[kind].cards:[];
+  return deskResults(kind,discoveries[kind]);
 }
 function mapButton(card,kind,index){
   if(kind==='jobs'||!card.location||/^(online|worldwide|international network|location not listed|multiple locations|various|virtual|remote|tbd|tba|united kingdom · university chapters|heilongjiang, china|harbin, china|unknown)/i.test(card.location))return '';

@@ -26,6 +26,7 @@ function cleanCards(data,kind){
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     if(kind==='jobs'&&!jobPage(c.url,c.name))return false;
+    if(kind==='groups'&&/\b(conferences?|journals?|proceedings|symposium|webinars?)\b/i.test(c.name))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
     if(!date&&['events','updates','regional'].includes(kind))return false;
     if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
@@ -61,13 +62,16 @@ function storeSources(desk){
 function sourceStamp(state){
   if(!state?.checkedAt)return '';
   const t=new Date(state.checkedAt);
-  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Saved results':'');
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Saved results':state.cached?' · Cached':' · Live');
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
-  const dirs=campusDirectories(state?.school||profile?.school||'',state?.country||profile?.country||'',term).filter(d=>d.group===kind);
-  return `<div class="tracker"><small role="status">${state?.cards?.length?'More university resources':state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
-    <div class="links">${dirs.map(d=>feedLink(d.url,(d.label==='Resource search'?'Search · ':'')+d.title)).join('')}</div></div>`;
+  const count=deskResults(kind,state).length;
+  const country=state?.country||profile?.country||'';
+  const school=state?.school||(country===profile?.country?profile.school:'');
+  const links=directoryLinks(kind,school,country,term,count);
+  return `<div class="tracker school-resources"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':count?'University resources and searches':discoveryNote(state)}</small>
+    <small>Directory links and searches are separate from results.</small><div class="links">${links.map(([label,url])=>feedLink(url,label)).join('')}</div></div>`;
 }
 function prepareSources(){
   if(!profile?.work||editing)return;
@@ -79,7 +83,7 @@ function prepareSources(){
     const entry=saved?.[kind],t=entry?.checkedAt;
     const cards=Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-3*86400000?cleanCards(entry.cards,kind):[];
     const state=desk.defaults[kind]={...sourceQuery(kind),cards,loading:false};
-    if(cards.length)Object.assign(state,{mode:'live',live:true,checkedAt:t});
+    if(cards.length)Object.assign(state,{mode:'live',live:true,cached:true,checkedAt:t});
     if(kind==='admissions')admissionsState=state;
     else if(kind==='updates'||kind==='regional')feed[kind]=state;
     else discoveries[kind]=state;
@@ -97,7 +101,7 @@ async function requestSources(input){
       return result.json();
     })()]);
     const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind);
-    return cards.length?{cards,mode:'live',live:true,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
+    return cards.length?{cards,mode:'live',live:true,cached:!!data.cached,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
   }catch{return {reason:'unavailable'};}
 }
 function paintSource(kind,state){

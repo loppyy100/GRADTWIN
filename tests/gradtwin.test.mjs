@@ -358,7 +358,7 @@ const postSearch=async(env,input,transport)=>{
   return res.json();
 };
 const tavilyExample=()=>Response.json({results:[
-  {url:'https://campus.example/events',title:'Student meetings',content:'Campus AI workshop Fridays at 3pm in the library. Apply by '+logic.shiftDay(logic.dayKey(),3)+'.'},
+  {url:'https://campus.example/events',title:'Student meetings',content:'Campus AI club. AI workshop Fridays at 3pm in the library. Apply by '+logic.shiftDay(logic.dayKey(),3)+'.'},
   {url:'',title:'No reference',content:'Skip.'}
 ]});
 const cardExample={name:'AI Workshop',description:'Learn together.',time:logic.shiftDay(logic.dayKey(),3),location:'Library',sourceId:1};
@@ -370,7 +370,7 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
       if(url.includes('tavily'))return kind==='jobs'?Response.json({results:[
         {url:'https://campus.example/position',title:'Campus AI intern',content:'Campus hiring AI interns. Apply by '+cardExample.time}
       ]}):tavilyExample();
-      const name=kind==='jobs'?'Campus · AI intern':cardExample.name;
+      const name=kind==='jobs'?'Campus · AI intern':kind==='groups'?'AI Club':cardExample.name;
       return modelReply(JSON.stringify({cards:[{...cardExample,name,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
     });
     assert.equal(requests.length,kind==='jobs'?9:6);
@@ -410,7 +410,7 @@ test('Missing keys, failed searches and malformed provider results never create 
 });
 
 test('Judge mode runs without a personal profile or key and displays a loading state with in-app results',async()=>{
-  const ui=uiContext(localFetch(searchEnv,async url=>url.includes('tavily')?tavilyExample():modelReply(JSON.stringify({cards:[cardExample]}))),new URL(local+'/home'));
+  const ui=uiContext(localFetch(searchEnv,async url=>url.includes('tavily')?tavilyExample():modelReply(JSON.stringify({cards:[{...cardExample,name:'AI Club'}]}))),new URL(local+'/home'));
   await ui.boot();
   assert.match(ui.el('#utility').innerHTML,/Try demo/);
   ui.sampleWorkspace();
@@ -420,7 +420,7 @@ test('Judge mode runs without a personal profile or key and displays a loading s
   assert.match(ui.body.innerHTML,/Searching for student groups/);
   await pending;
   const html=ui.el('#search-results').innerHTML;
-  for(const term of ['AI Workshop','Learn together',cardExample.time,'Library','https://campus.example/events'])assert.ok(html.includes(term),term);
+  for(const term of ['AI Club','Learn together',cardExample.time,'Library','https://campus.example/events'])assert.ok(html.includes(term),term);
   assert.equal(ui.store.getItem('gradtwin.profile.v1'),null);
   const file=uiContext(undefined,new URL('file:///demo/GradTwin.html'));
   await file.boot();file.sampleWorkspace();await file.searchCampus('events','');
@@ -2042,7 +2042,7 @@ test('Expired and closed sources never survive search or cached Apply links',asy
   const ui=await studentDesk(personas[0],q=>Response.json({mode:'live',cards:[{...sampleSource(q),name:'Gallery assistant · applications closed'}]}));
   await ui.sourceState().pending;
   assert.ok(!ui.dailyItems().some(c=>c.title.includes('Gallery assistant')));
-  assert.equal(ui.jobCards().length,0);assert.equal(ui.programResults().length,0);
+  assert.equal(ui.jobCards().length,0);assert.ok(ui.programResults().every(c=>c.seeded));
 });
 
 test('Admissions only carries official closing evidence into the shortlist',async()=>{
@@ -2099,4 +2099,22 @@ test('Guest files restore across a fresh tab, and leave storage after exit',asyn
   assert.equal((await next.readFile(note)).size,note.size);click(next,'out');click(next,'confirmGuestEnd');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(indexed.size,0);
+});
+
+test('Campus and admissions show relevant, labeled directory records offline with separate search links',async()=>{
+  for(const p of personas){
+    const ui=await studentDesk(p,q=>Response.json({mode:'unavailable'}));await ui.sourceState().pending;
+    for(const kind of ['events','groups','admissions']){
+      const cards=kind==='admissions'?ui.programResults():ui.resultList(kind);
+      assert.ok(cards.length>0);assert.ok(cards.every(c=>c.seeded&&c.location===p.school));
+      if(kind==='events')assert.ok(cards.every(c=>c.time>=logic.dayKey()));
+      ui.navigate(kind==='admissions'?'admissions':'campus');
+      if(kind==='groups')click(ui,'search',{kind});
+      assert.match(ui.body.innerHTML,/curated/);
+      assert.ok(cards.length+(ui.body.innerHTML.match(/Search · /g)||[]).length+(ui.body.innerHTML.match(/University resources|Campus events calendar|Program requirements|Clubs and student life|Scholarships and financial aid/g)||[]).length>=15);
+    }
+    assert.equal(JSON.stringify(ui.sourceState().defaults).includes('"seeded":true'),false);
+  }
+  const data=await postSearch(searchEnv,{kind:'groups',country:'Nigeria',school:personas[2].school,refresh:true},async url=>url.includes('tavily')?Response.json({results:[{title:'Nursing Journal Conference',content:'Nursing Association',url:'https://unilag.edu.ng/papers'}]}):modelReply('{"cards":[]}'));
+  assert.equal(data.cards.length,0);
 });
