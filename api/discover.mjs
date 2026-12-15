@@ -114,4 +114,6 @@ export async function discoverRequest(request,env,transport=fetch){
   }
 }
 
-export default (request) => discoverRequest(request, process.env);
+
+export const GET = (request) => discoverRequest(request, process.env);
+export const POST = (request) => discoverRequest(request, process.env);

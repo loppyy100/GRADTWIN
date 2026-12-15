@@ -131,4 +131,6 @@ export function gmailConfig(env){
   return response({clientId:/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)?id:''});
 }
 
-export default (request) => kimiRequest(request, process.env);
+
+export const GET = (request) => kimiRequest(request, process.env);
+export const POST = (request) => kimiRequest(request, process.env);

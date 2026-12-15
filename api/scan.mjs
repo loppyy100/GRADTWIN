@@ -25,4 +25,6 @@ export async function scanRequest(request){
   }finally{reading=false;}
 }
 
-export default (request) => scanRequest(request);
+
+export const GET = (request) => scanRequest(request);
+export const POST = (request) => scanRequest(request);
