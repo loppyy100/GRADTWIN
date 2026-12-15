@@ -7,6 +7,7 @@ const discoveryTypes = {
   jobs:{label:'Opportunities',icon:'briefcase'}
 };
 function safeSource(raw){
+  if(typeof raw!=='string')return '';
   try{
     const url=new URL(raw);
     if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.href.length>2500)return '';

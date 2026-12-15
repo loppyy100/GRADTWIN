@@ -21,7 +21,7 @@ function sourceQuery(kind,topic,country=profile.country){
 }
 function cleanCards(data,kind){
   if(!Array.isArray(data))return [];
-  const today=dayKey(),seen=new Set();
+  const today=dayKey(),seen=new Set(),links=new Set();
   return data.slice(0,60).filter(c=>{
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url))return false;
@@ -29,9 +29,9 @@ function cleanCards(data,kind){
     if(!date&&['events','admissions','updates','regional'].includes(kind))return false;
     if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
     if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
-    const key=c.name.trim().toLowerCase()+'|'+c.time;
-    if(seen.has(key))return false;
-    seen.add(key);return true;
+    const key=sourceTitleKey(c.name),url=sourceURLKey(c.url);
+    if(seen.has(key)||kind==='jobs'&&links.has(url))return false;
+    seen.add(key);links.add(url);return true;
   }).map(({url,name,time,location,description,type})=>({url,name,time,location,description,type:typeof type==='string'?type:''}));
 }
 function savedSources(){
@@ -61,7 +61,7 @@ function sourceStamp(state){
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
   const dirs=campusDirectories(state?.school||profile?.school||'',state?.country||profile?.country||'',term).filter(d=>d.group===kind);
-  return `<div class="tracker"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
+  return `<div class="tracker"><small role="status">${state?.cards?.length?'More university resources':state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
     <div class="links">${dirs.map(d=>feedLink(d.url,(d.label==='Resource search'?'Search · ':'')+d.title)).join('')}</div></div>`;
 }
 function prepareSources(){

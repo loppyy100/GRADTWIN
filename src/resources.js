@@ -4,7 +4,7 @@ function campusDirectories(school,country,major){
   if(/university of (?:the )?bahamas/i.test(school)&&/bahamas/i.test(country))
     urls=['https://www.ub.edu.bs/academics/colleges/annual-events-comm-creative-arts/','https://www.ub.edu.bs/student-life/clubs-organizations/','https://www.ub.edu.bs/admissions/','https://www.ub.edu.bs/admissions/financial-aid-scholarships/'];
   else if(/harbin institute of technology|哈尔滨工业大学/i.test(school)&&country==='China')
-    urls=['https://en.hit.edu.cn/11955/list.htm','https://en.hit.edu.cn/11943/list.htm','https://studyathit.hit.edu.cn/main.htm','https://en.hit.edu.cn/11959/list.htm'];
+    urls=['https://en.hit.edu.cn/11955/list.htm','https://en.hit.edu.cn/2025/0812/c11969a239051/page.htm','https://studyathit.hit.edu.cn/main.htm','https://en.hit.edu.cn/11959/list.htm'];
   else if(/university of lagos|\bunilag\b/i.test(school)&&country==='Nigeria')
     urls=['https://unilag.edu.ng/events/','https://unilag.edu.ng/student-portal/','https://unilag.edu.ng/admission/'];
   const names=['Campus events calendar','Clubs and student life','Program requirements','Scholarships and financial aid'];

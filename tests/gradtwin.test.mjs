@@ -367,8 +367,10 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
     const requests=[];
     const payload=await postSearch(searchEnv,{...discoveryQuery,kind,name:'Private name',age:'88'},async(url,init)=>{
       requests.push({url,body:JSON.parse(init.body)});
-      if(url.includes('tavily'))return tavilyExample();
-      const name=kind==='jobs'?'Campus · AI Workshop':cardExample.name;
+      if(url.includes('tavily'))return kind==='jobs'?Response.json({results:[
+        {url:'https://campus.example/position',title:'Campus AI intern',content:'Campus hiring AI interns. Apply by '+cardExample.time}
+      ]}):tavilyExample();
+      const name=kind==='jobs'?'Campus · AI intern':cardExample.name;
       return modelReply(JSON.stringify({cards:[{...cardExample,name,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
     });
     assert.equal(requests.length,6);
@@ -379,7 +381,7 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
     assert.doesNotMatch(JSON.stringify(requests),/Private name|88/);
     assert.equal(payload.mode,'live');
     assert.equal(payload.cards.length,1);
-    assert.equal(payload.cards[0].url,'https://campus.example/events');
+    assert.equal(payload.cards[0].url,kind==='jobs'?'https://campus.example/position':'https://campus.example/events');
     assert.equal(payload.cards[0].time,cardExample.time);
   }
 });
@@ -1954,4 +1956,49 @@ test('Unlisted majors get a cached subject deck through the existing model witho
   assert.equal(requests.length,1);
   assert.match(JSON.stringify(requests),/Poetry/);
   assert.doesNotMatch(JSON.stringify(requests),/Student Example|Example University|Ghana|work\.|grades/);
+});
+
+test('School directory search finds individual groups beyond the first snippet and filters navigation and unrelated campuses',async()=>{
+  for(const [i,p] of personas.entries()){
+    const site=['ub.edu.bs','hit.edu.cn','unilag.edu.ng'][i];
+    const names=Array.from({length:20},(_,n)=>p.major+' Project '+(n+1)+' Club');
+    const input={kind:'groups',topic:p.major,major:p.major,school:p.school,country:p.country,refresh:true};
+    const requested=[];
+    const result=await postSearch(searchEnv,input,async(url,init)=>{
+      if(!url.includes('tavily'))return new Response(null,{status:503});
+      const body=JSON.parse(init.body);
+      const directory=body.include_raw_content==='markdown';
+      if(directory)requested.push(body.query);
+      const title='Clubs & Organizations - '+p.school;
+      const link='https://www.'+site+'/clubs';
+      const entry={url:link,title,content:'Student organizations listed here.'};
+      if(directory)entry.raw_content=['# Clubs and Organizations','Join a club','How to start a club','- Contact a society',
+        ...names.map(n=>'- ['+n+'](https://example.org)'),names[1],'Email us'].join('\n');
+      return Response.json({results:[entry,{...entry,url:'https://unrelated.edu/clubs',raw_content:'Another College Club'}]});
+    });
+    assert.ok(requested.some(q=>q.includes('site:'+site)));
+    assert.equal(result.cards.length,20);
+    assert.deepEqual(result.cards.map(c=>c.name),names);
+    assert.ok(result.cards.every(c=>c.time==='Check next meeting'&&c.url.includes(site)));
+  }
+});
+test('Role variants reach the evidence window even after full first batches, with native titles and old openings filtered',async()=>{
+  let calls=0,summary;
+  const day=logic.dayKey(),old=logic.shiftDay(day,-1);
+  const result=await postSearch(searchEnv,{...personas[1],kind:'jobs',topic:'Software developer',refresh:true},async(url,init)=>{
+    const body=JSON.parse(init.body);
+    if(!url.includes('tavily')){
+      summary=JSON.parse(body.messages[1].content);
+      return modelReply('{"cards":[]}');
+    }
+    calls++;
+    const results=Array.from({length:20},(_,n)=>({title:'Career resource '+calls+' #'+n,content:'For students.',url:'https://example.edu/'+calls+'/'+n}));
+    if(body.query.includes('软件开发'))results.unshift({title:'软件开发实习生-示例公司',content:'岗位职责 测试软件 立即投递',url:'https://example.cn/offer'});
+    if(calls===1)results.unshift({title:'Software developer at Sample',content:'Applications close '+old,url:'https://example.cn/closed'});
+    if(calls===2)results.unshift({title:'Senior Software developer at Sample',content:'Apply online',url:'https://example.cn/advanced'});
+    return Response.json({results});
+  });
+  assert.equal(calls,5);
+  assert.ok(summary.sources.some(s=>s.title.includes('软件开发')));
+  assert.deepEqual(result.cards.map(c=>c.name),['示例公司 · 软件开发实习生']);
 });

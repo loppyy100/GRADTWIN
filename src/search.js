@@ -115,7 +115,7 @@ function searchCards(kind){
       <div class="row"><a target="_blank" rel="noopener noreferrer" class="inline" href="${esc(item.url)}">View source</a>
       ${mapButton(item,kind,index)}<button data-action="planResult" data-kind="${kind}" data-index="${index}" class="inline">${icon('plus',15)}Plan</button></div>
     </section>`).join('')}</div>
-    ${cards.length>limit?`<button class="more-feed" data-action="moreCampus">Show more · ${cards.length-limit} left</button>`:''}`;
+    ${cards.length>limit?`<button class="more-feed" data-action="moreCampus">Show more · ${cards.length-limit} left</button>`:cards.length<15?sourceHint(state,kind):''}`;
 }
 async function searchCampus(kind,topic='',country=profile?.country){
   if(!['groups','events','jobs'].includes(kind)||!profile)return;

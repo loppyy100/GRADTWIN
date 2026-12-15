@@ -2578,6 +2578,7 @@ const discoveryTypes = {
   jobs:{label:'Opportunities',icon:'briefcase'}
 };
 function safeSource(raw){
+  if(typeof raw!=='string')return '';
   try{
     const url=new URL(raw);
     if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.href.length>2500)return '';
@@ -3312,7 +3313,7 @@ function campusDirectories(school,country,major){
   if(/university of (?:the )?bahamas/i.test(school)&&/bahamas/i.test(country))
     urls=['https://www.ub.edu.bs/academics/colleges/annual-events-comm-creative-arts/','https://www.ub.edu.bs/student-life/clubs-organizations/','https://www.ub.edu.bs/admissions/','https://www.ub.edu.bs/admissions/financial-aid-scholarships/'];
   else if(/harbin institute of technology|哈尔滨工业大学/i.test(school)&&country==='China')
-    urls=['https://en.hit.edu.cn/11955/list.htm','https://en.hit.edu.cn/11943/list.htm','https://studyathit.hit.edu.cn/main.htm','https://en.hit.edu.cn/11959/list.htm'];
+    urls=['https://en.hit.edu.cn/11955/list.htm','https://en.hit.edu.cn/2025/0812/c11969a239051/page.htm','https://studyathit.hit.edu.cn/main.htm','https://en.hit.edu.cn/11959/list.htm'];
   else if(/university of lagos|\bunilag\b/i.test(school)&&country==='Nigeria')
     urls=['https://unilag.edu.ng/events/','https://unilag.edu.ng/student-portal/','https://unilag.edu.ng/admission/'];
   const names=['Campus events calendar','Clubs and student life','Program requirements','Scholarships and financial aid'];
@@ -3358,7 +3359,7 @@ function sourceQuery(kind,topic,country=profile.country){
 }
 function cleanCards(data,kind){
   if(!Array.isArray(data))return [];
-  const today=dayKey(),seen=new Set();
+  const today=dayKey(),seen=new Set(),links=new Set();
   return data.slice(0,60).filter(c=>{
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url))return false;
@@ -3366,9 +3367,9 @@ function cleanCards(data,kind){
     if(!date&&['events','admissions','updates','regional'].includes(kind))return false;
     if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
     if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
-    const key=c.name.trim().toLowerCase()+'|'+c.time;
-    if(seen.has(key))return false;
-    seen.add(key);return true;
+    const key=sourceTitleKey(c.name),url=sourceURLKey(c.url);
+    if(seen.has(key)||kind==='jobs'&&links.has(url))return false;
+    seen.add(key);links.add(url);return true;
   }).map(({url,name,time,location,description,type})=>({url,name,time,location,description,type:typeof type==='string'?type:''}));
 }
 function savedSources(){
@@ -3398,7 +3399,7 @@ function sourceStamp(state){
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
   const dirs=campusDirectories(state?.school||profile?.school||'',state?.country||profile?.country||'',term).filter(d=>d.group===kind);
-  return `<div class="tracker"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
+  return `<div class="tracker"><small role="status">${state?.cards?.length?'More university resources':state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
     <div class="links">${dirs.map(d=>feedLink(d.url,(d.label==='Resource search'?'Search · ':'')+d.title)).join('')}</div></div>`;
 }
 function prepareSources(){
@@ -3606,7 +3607,7 @@ function searchCards(kind){
       <div class="row"><a target="_blank" rel="noopener noreferrer" class="inline" href="${esc(item.url)}">View source</a>
       ${mapButton(item,kind,index)}<button data-action="planResult" data-kind="${kind}" data-index="${index}" class="inline">${icon('plus',15)}Plan</button></div>
     </section>`).join('')}</div>
-    ${cards.length>limit?`<button class="more-feed" data-action="moreCampus">Show more · ${cards.length-limit} left</button>`:''}`;
+    ${cards.length>limit?`<button class="more-feed" data-action="moreCampus">Show more · ${cards.length-limit} left</button>`:cards.length<15?sourceHint(state,kind):''}`;
 }
 async function searchCampus(kind,topic='',country=profile?.country){
   if(!['groups','events','jobs'].includes(kind)||!profile)return;
@@ -4784,7 +4785,7 @@ function programCards(){
       <small>${esc([programLevel(c.name),new URL(c.url).hostname,'Apply by '+c.time].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
       <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
-    ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:''}</div>`;
+    ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:programResults().length<15?sourceHint(state,'admissions'):''}</div>`;
 }
 function applicationTracker(){
   const list=applicationList();
@@ -7601,7 +7602,7 @@ function info(type) {
   const location = local?'This demo stores a saved profile only in this browser, encrypted with your password. A guest profile disappears when you close or reload this page.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
-    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached in this browser for up to three days. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
+    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. For other majors, automatic flashcards share your field and year with Kimi. Subject cards can be reused for 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
     <button type="button" class="primary" data-action="close">Got it</button>`);
 }
 

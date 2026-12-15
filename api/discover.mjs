@@ -13,7 +13,7 @@ function extractSourceDates(text){
     const date=m[1]?clockDate(m[1],m[2],m[3]):m[7]?clockDate(m[7],months.indexOf(m[5])+1,m[4]||m[6]):clockDate(m[10],+m[9]>12?m[8]:m[9],+m[9]>12?m[9]:m[8]);
     if(!date)continue;
     const prefix=text.slice(Math.max(0,m.index-48),m.index);
-    const closing=/(?:deadline|apply by|application closes?|closing date|last date|closes? on|valid (?:through|until)|截止|报名至)[^.;。]{0,26}$/i.test(prefix);
+    const closing=/(?:deadline|apply (?:by|before)|applications? (?:close[sd]?|due|until|end)|closing date|last date|closes? on|valid (?:through|until)|截止|报名至)[^.;。]{0,30}$/i.test(prefix);
     const start=/(?:start(?:ing)? date|starts? on|commences?|入职时间)[^.;。]{0,20}$/i.test(prefix);
     dates.push({date,closing,start});
   }
@@ -27,10 +27,17 @@ function jobVariants(q){
     [area,q.topic,q.major&&q.major!==q.topic?q.major:'',stage,'current openings apply'].filter(Boolean).join(' '),
     area+' ('+related(1,4)+') vacancies careers apply',
     area+' ('+related(4,7)+') '+stage+' hiring',
-    area==='China'?q.topic+' '+q.major+' 中国 '+(q.graduate?'校招 应届生':'实习 招聘')+' 招聘岗位':
+    area==='China'?q.topic+' '+q.major+' 中国 '+(q.graduate?'校招 应届生':'实习 招聘')+' 招聘岗位 '+
+      (/comput|developer|programming|software|\bcs\b/i.test(q.topic+' '+q.major)?'软件开发 前端 后端 算法':''):
       area+' '+q.topic+' '+(q.graduate?'junior trainee':'assistant intern')+' application deadline employer',
     '('+related(1,4)+') remote worldwide '+area+' '+stage+' apply'
   ];
+}
+function campusDomain(q){
+  if(/university of (the )?bahamas/i.test(q.school)&&/bahamas/i.test(q.country))return 'ub.edu.bs';
+  if(/harbin institute of technology|哈尔滨工业大学|^HIT$/i.test(q.school)&&q.country==='China')return 'hit.edu.cn';
+  if(/university of lagos|\bunilag\b/i.test(q.school)&&q.country==='Nigeria')return 'unilag.edu.ng';
+  return '';
 }
 function searchVariants(q){
   if(q.kind==='jobs')return jobVariants(q);
@@ -57,7 +64,29 @@ function searchVariants(q){
       here+' scholarships bursaries student grants '+year+' application deadline',
       q.country==='China'?q.school+' '+q.topic+' 奖学金 本科 硕士 招生简章 '+year:q.country+' '+q.topic+' scholarships financial aid international students '+year]
   };
-  return [base,...extra[q.kind]||[]];
+  const queries=[base,...extra[q.kind]||[]],domain=campusDomain(q);
+  if(queries[1]&&domain)queries[1]+=' site:'+domain;
+  return queries;
+}
+// One university directory may be the only source for an entire semester of societies.
+// Only use individually named entries. Generic navigation and old rosters are excluded.
+function directoryGroups(page,q){
+  if(!academicSite(page.url)||!page.directory||
+    !/clubs|societies|organizations|organisations|student groups|学生社团|学生组织/i.test(page.title))return [];
+  const domain=campusDomain(q),host=new URL(page.url).hostname;
+  if(domain?host!==domain&&!host.endsWith('.'+domain):!q.school||!supportedTitle(q.school,sourceTitleKey(page.title+' '+page.directory)))return [];
+  if(/archived|inactive|defunct|past clubs|往届|已注销/i.test(page.title))return [];
+  const year=Number(q.today.slice(0,4));
+  const years=page.title.match(/20\d\d/g);
+  if(years&&years.every(n=>Number(n)<year-1))return [];
+  const result=[];
+  for(const line of page.directory.split(/\r?\n/)){
+    const name=line.replace(/^(?:\s*(?:[-*+•]|\d+[.)]))+\s*/,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_|]/g,'').trim();
+    if(name.length<4||name.length>86||/[<>:。!?#@]|https?:|^join\b|^start\b|^find\b|^contact\b|^how\b|^become\b|\b(register|registration|list of|new club|suspended|inactive|former)\b/i.test(name))continue;
+    if(!/(?:\S+\s+(?:club|society|association|chapter|ensemble|choir|orchestra|dance team|student union|student council|dance squad)\b(?:\)| at .{1,20})?|.{2,}(?:协会|社团|俱乐部|学生会|合唱团|舞蹈团))$/i.test(name))continue;
+    result.push(name);
+  }
+  return [...new Set(result)].slice(0,50);
 }
 function schoolResult(page,q){
   if(rejectedVenue(page.url)||/conference alerts|international conference on .+ and .+ \([A-Z-]{4,}\)/i.test(page.title))return false;
@@ -89,6 +118,8 @@ function directAcademic(page,q){
 }
 function jobEvidence(page,q){
   const text=page.title+' '+page.text;
+  if(/\b(?:workshops?|webinars?|job fairs?|career fairs?|salary survey|interview questions|training courses?)\b/i.test(page.title)&&
+    !/\b(?:vacancy|open position|recruiting|hiring)\b/i.test(page.title))return false;
   if(/\b(no longer (?:available|accepting)|applications? (?:are |have )?closed|position (?:has been )?filled|posting (?:has )?expired|this job is closed|vacancy (?:is )?closed)\b|招聘已结束|已截止|停止招聘/i.test(text))return false;
   if(/(?:^\s*\d+\+?\s.*\bjobs\b|\b(?:jobs in|top \d+|job search results|resume examples|salary guide|internships in)\b)/i.test(page.title))return false;
   if(/\/(?:jobs\/search|search|jobsearch)(?:\/|$)/i.test(new URL(page.url).pathname))return false;
@@ -98,26 +129,29 @@ function jobEvidence(page,q){
 }
 function jobRank(card,q){
   const title=sourceTitleKey(card.name),description=sourceTitleKey(card.description);
-  const primary=sourceTitleKey(q.topic);
+  const primary=sourceTitleKey(q.topic||q.major);
   const terms=relatedRoles(q.topic,q.major);
   const near=terms.some(t=>wordsIn(t).filter(w=>!/^(intern|graduate|assistant|student|junior|trainee)$/.test(w)).some(w=>title.includes(w)));
   const target=wordsIn(primary);
-  const hit=title.includes(primary)?90:target.some(w=>title.includes(w))?65:near?40:target.some(w=>description.includes(w))?20:0;
+  const chinese=q.country==='China'&&/comput|developer|software|\bcs\b|algorithm|machine learning/i.test(primary+' '+q.major)&&/开发|算法|软件|前端|后端|数据分析|测试工程师/.test(title);
+  const hit=primary&&title.includes(primary)?90:target.some(w=>title.includes(w))||chinese?65:near?40:target.some(w=>description.includes(w))?20:0;
   const stage=q.graduate?/graduate|junior|entry.level|trainee|应届/i:/intern|placement|student|assistant|实习/i;
   const local=card.location.toLowerCase().includes(q.country.toLowerCase());
   return hit+(local?12:0)+(stage.test(title)?8:0)-(/\bsenior|director|manager\b/i.test(title)?20:0);
 }
 function supportedTitle(label,evidence){
-  const words=wordsIn(label);
+  const words=wordsIn(label.replace(/[（()）]/g,' '));
+  if(words.every(w=>/^\p{Script=Han}+$/u.test(w))&&words.length)return words.every(w=>evidence.replace(/\s/g,'').includes(w));
   return words.length>0&&words.filter(word=>evidence.includes(word)).length>=Math.ceil(words.length*.65);
 }
 // A direct, single-position title is still useful if the summarizer is unavailable.
 function directPosition(page){
-  const match=page.title.match(/^(.{3,76}?)\s+(?:at|@|[-–—|])\s+([^|]{2,64})/i);
+  const match=page.title.match(/^(.{3,76}?)\s+(?:at|@|[-–—|])\s+([^|]{2,64})/i)||
+    page.title.match(/^([^|_]{2,60}(?:实习生|工程师|开发岗))\s*[-_|]\s*([^|_]{2,64})/);
   if(!match||!/\b(?:intern(?:ship)?|assistant|trainee|graduate|junior|engineer|developer|designer|nurse|artist|analyst|coordinator)\b|实习|工程师|校招/i.test(match[1]))return;
   const employer=match[2].trim();
   if(/\b(linkedin|indeed|jobberman|glassdoor|jobs?|careers?|vacancies)\b/i.test(employer))return;
-  if(!/\b(apply|application|hiring|vacancy|responsibilities|requirements|qualifications)\b|岗位职责|职位要求/i.test(page.text))return;
+  if(!/\b(apply|applications?|hiring|vacancy|responsibilities|requirements|qualifications)\b|岗位职责|职位要求|立即投递|招聘要求/i.test(page.text))return;
   return {sourceId:page.sourceId,name:employer+' · '+match[1],description:page.text.slice(0,190)};
 }
 function assembleCards(entries,sources,q){
@@ -127,7 +161,7 @@ function assembleCards(entries,sources,q){
     if(!Number.isInteger(entry?.sourceId))continue;
     const page=sources[entry.sourceId-1];
     if(!page)continue;
-    const name=cleanSource(entry.name,140),description=cleanSource(entry.description,240);
+    const name=cleanSource(entry.name,140),description=cleanSource(entry.description,240)||cleanSource(page.text,180);
     if(!name||!description)continue;
     const key=sourceTitleKey(name),urlKey=sourceURLKey(page.url);
     if(seen.has(key)||jobs&&links.has(urlKey))continue;
@@ -138,19 +172,21 @@ function assembleCards(entries,sources,q){
       const [employer,role]=name.split(/\s+·\s+/);
       const evidence=sourceTitleKey(page.title+' '+page.text+' '+new URL(page.url).hostname);
       if(!role||!supportedTitle(employer,evidence)||!supportedTitle(role,evidence))continue;
+      if(/\b(workshops?|webinars?|job fairs?|career fairs?|scholarships?)\b/i.test(role))continue;
+      if(/\b(senior|director|principal|head of|lead engineer|staff engineer)\b|高级工程师|资深|总监/i.test(role))continue;
       const dates=extractSourceDates(page.title+' '+page.text);
       const closing=dates.find(d=>d.closing)?.date;
       const deadline=listedDate(time);
       if(deadline&&deadline<q.today||closing&&closing<q.today)continue;
       time=closing||'Check deadline';
-      if(jobRank({name,description,location},q)<20)continue;
+      if(jobRank({name,description,location:''},q)<20)continue;
     }
     if(!jobs){
-      const text=page.title+' '+page.text;
+      const text=page.title+' '+page.text+' '+(page.groups||[]).join(' ');
       const dates=extractSourceDates(text);
       const date=listedDate(time);
       if(date&&(date<q.today&&!news||!dates.some(d=>d.date===date)))continue;
-      if(q.kind==='events'&&!date)continue;
+      if(q.kind==='events'&&(!date||!/^20\d\d-\d\d-\d\d/.test(time)))continue;
       if(!daily&&!supportedTitle(name,sourceTitleKey(text)))continue;
       if(q.kind==='admissions'){
         const deadlines=dates.filter(d=>d.closing);
@@ -158,7 +194,7 @@ function assembleCards(entries,sources,q){
         time=date;
       }
       if(q.kind==='groups'&&!date){
-        if(dates.length&&dates.every(d=>d.date<q.today))continue;
+        if(!page.groups?.includes(name)&&dates.length&&dates.every(d=>d.date<q.today))continue;
         time='Check next meeting';
       }
     }
@@ -173,7 +209,12 @@ function assembleCards(entries,sources,q){
       ...daily?{type:news?'news':'event'}:{}});
   }
   if(jobs)cards.sort((a,b)=>jobRank(b,q)-jobRank(a,q)||(listedDate(a.time)||'9999').localeCompare(listedDate(b.time)||'9999'));
-  else if(!daily)cards.sort((a,b)=>Number(academicSite(b.url))-Number(academicSite(a.url))||(listedDate(a.time)||'9999').localeCompare(listedDate(b.time)||'9999'));
+  else if(!daily){
+    const school=campusDomain(q);
+    const rank=c=>Number(academicSite(c.url))+(school&&new URL(c.url).hostname.endsWith('.'+school)?2:0)+
+      (q.kind==='groups'&&wordsIn(q.major||q.topic).some(word=>sourceTitleKey(c.name).includes(word))?1:0);
+    cards.sort((a,b)=>rank(b)-rank(a)||(listedDate(a.time)||'9999').localeCompare(listedDate(b.time)||'9999'));
+  }
   return cards.slice(0,48);
 }
 function sourcePrompt(q){
@@ -188,26 +229,32 @@ function sourcePrompt(q){
 }
 async function sourceBatch(query,q,transport,tavily){
   const daily=['updates','regional'].includes(q.kind);
+  const directory=q.kind==='groups'&&query.includes('directory clubs');
   const response=await transport('https://api.tavily.com/search',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(7000),
     headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},
     body:JSON.stringify({query:query.slice(0,380),topic:'general',max_results:20,...daily?{time_range:'month'}:{},
-      search_depth:'basic',include_answer:false,include_raw_content:false,safe_search:true,
+      search_depth:'basic',include_answer:false,include_raw_content:directory?'markdown':false,safe_search:true,
       ...daily?{include_published_date:true}:{}})
   });
   if(!response.ok)throw new Error();
   const payload=await response.json();
   if(!Array.isArray(payload?.results))return [];
   return payload.results.slice(0,20).flatMap(p=>{
-    const url=safeSource(p?.url),text=cleanSource(p?.content,1450);
+    const url=safeSource(p?.url),text=cleanSource(p?.content||(directory&&p?.raw_content),1450);
     if(!url||!text)return [];
-    return [{url,title:cleanSource(p.title,190),text:text+(daily&&listedDate(p.published_date)?' Published '+listedDate(p.published_date):'')}];
+    const published=daily&&typeof p.published_date==='string'&&Date.parse(p.published_date);
+    const page={url,title:cleanSource(p.title,190),text:text+(published?' Published '+new Date(published).toISOString().slice(0,10):'')};
+    if(directory&&typeof p.raw_content==='string')page.groups=directoryGroups({...page,directory:p.raw_content.slice(0,45000)},q);
+    return [page];
   });
 }
 async function summarizeSources(sources,q,transport,config){
   const {key,origin,model}=config;
   if(!key)return [];
-  const compact=sources.map(({sourceId,url,title,text})=>({sourceId,site:new URL(url).hostname,title,text:text.slice(0,800)}));
+  const compact=sources.map(({sourceId,url,title,text,groups})=>({sourceId,site:new URL(url).hostname,title,
+    text:text.length>800?text.slice(0,560)+' … '+text.slice(-240):text,
+    ...groups?.length?{groups}:{}}));
   const body={model,max_tokens:6200,stream:false,messages:[
     {role:'system',content:sourcePrompt(q)},
     {role:'user',content:JSON.stringify({...q,sources:compact})}
@@ -224,28 +271,38 @@ async function summarizeSources(sources,q,transport,config){
   return Array.isArray(entries)?entries.slice(0,50):[];
 }
 async function runDiscovery(q,transport,config,tavily){
-  const variants=searchVariants(q),pages=[],seen=new Set();
+  const variants=searchVariants(q),pages=[],seen=new Map();
   let succeeded=false;
   async function collect(queries){
     const batches=await Promise.allSettled(queries.map(query=>sourceBatch(query,q,transport,tavily)));
-    for(const batch of batches){
+    for(const [i,batch] of batches.entries()){
       if(batch.status!=='fulfilled')continue;
       succeeded=true;
-      for(const page of batch.value){
+      for(const [position,page] of batch.value.entries()){
         const key=sourceURLKey(page.url);
-        if(seen.has(key)||!(q.kind==='jobs'?jobEvidence(page,q):schoolResult(page,q)))continue;
-        seen.add(key);pages.push({...page,sourceId:pages.length+1});
+        if(!(q.kind==='jobs'?jobEvidence(page,q):schoolResult(page,q)))continue;
+        if(seen.has(key)){
+          if(page.groups?.length)seen.get(key).groups=page.groups;
+          continue;
+        }
+        const item={...page,sourceId:pages.length+1,position,order:i};
+        seen.set(key,item);pages.push(item);
       }
     }
   }
   await collect(variants.slice(0,3));
   const fewJobs=q.kind==='jobs'&&assembleCards(pages.map(directPosition).filter(Boolean),pages,q).length<20;
-  if(succeeded&&variants.length>3&&(pages.length<35||fewJobs))await collect(variants.slice(3));
+  const fewDates=['events','admissions'].includes(q.kind)&&pages.filter(p=>extractSourceDates(p.text).some(d=>d.date>=q.today&&(q.kind!=='admissions'||d.closing))).length<20;
+  if(succeeded&&variants.length>3&&(pages.length<35||fewJobs||fewDates))await collect(variants.slice(3));
   if(!pages.length)return {mode:'unavailable',reason:succeeded?'empty':'unavailable',cards:[]};
-  if(q.kind!=='jobs')pages.sort((a,b)=>Number(academicSite(b.url))-Number(academicSite(a.url)));
-  const sources=pages.slice(0,64).map((p,i)=>({...p,sourceId:i+1}));
+  // Interleave the top hits from every variant so that related roles reach the model.
+  const priority=p=>q.kind==='jobs'?0:p.groups?.length?2:Number(academicSite(p.url));
+  pages.sort((a,b)=>priority(b)-priority(a)||a.position-b.position||a.order-b.order);
+  const sources=pages.map((p,i)=>({...p,sourceId:i+1}));
   const summaries=await summarizeSources(sources.slice(0,42),q,transport,config).catch(()=>[]);
   const direct=sources.map(p=>q.kind==='jobs'?directPosition(p):directAcademic(p,q)).filter(Boolean);
+  if(q.kind==='groups')for(const p of sources)for(const name of p.groups||[])
+    direct.push({name,sourceId:p.sourceId,location:q.school,description:'Listed in the university directory. Ask student affairs about joining and the next meeting.'});
   const cards=assembleCards([...summaries,...direct],sources,q);
   return cards.length?{mode:'live',cards}:{mode:'unavailable',reason:'empty',cards:[]};
 }

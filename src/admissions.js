@@ -21,7 +21,7 @@ function programCards(){
       <small>${esc([programLevel(c.name),new URL(c.url).hostname,'Apply by '+c.time].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
       <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
-    ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:''}</div>`;
+    ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:programResults().length<15?sourceHint(state,'admissions'):''}</div>`;
 }
 function applicationTracker(){
   const list=applicationList();
