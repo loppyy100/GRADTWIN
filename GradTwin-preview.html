@@ -3685,7 +3685,7 @@ function journalMarkup(){
       <span>${icon(a.mark,24)}</span><strong>${a.title}</strong><small>${a.rule}</small>
       <progress value="${Math.min(a.n,a.goal)}" max="${a.goal}"></progress>
       <small>${pin===a?'Wearing · Remove':a.earned?'Wear pin':a.goal>=300?durationLabel(a.goal-a.n)+' left':a.n+' of '+a.goal+' days'}</small></button>`).join('')}</div>
-    <h3>Recent sessions</h3><p>${guest?'This workspace resets on reload. Use a saved profile to keep your history.':'Your profile keeps the last 300 sessions and your daily totals.'}</p>
+    <h3>Recent sessions</h3><p>${guest?'End your guest session to clear your history.':'Your profile keeps the last 300 sessions and your daily totals.'}</p>
     <div class="log-entries">${studyLog.map(e=>`<div class="row"><div><strong>${esc(e.topic)}</strong><small>${e.day} · ${e.start} · ${e.seconds===e.goal?'Completed':'Stopped early'}</small></div>
       <strong>${durationLabel(e.seconds)}</strong></div>`).join('')||'<p>Start a timer, then stop and save it or let it finish.</p>'}</div>
     </div>`;
@@ -5081,7 +5081,7 @@ function gradesPage(){
       <div><small>Needs attention</small><strong>${s.alerts.length}</strong><small>Active subjects</small></div>
     </div>
     <p class="grade-advice">${gradeAdvice(g,s)}</p>
-    <small>Calculated from the credit hours and points you enter. Check your official transcript for your university’s rules.${guest?' This session resets on reload. Use a saved profile to keep your grades.':''}</small>
+    <small>Calculated from the credit hours and points you enter. Check your official transcript for your university’s rules.${guest?' End your guest session before sharing this device.':''}</small>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
     </section>
     ${simulator()}
@@ -6145,7 +6145,10 @@ function libraryDB(action,id,value){
   });
 }
 async function storeMaterial(info,blob,key=session){
-  if(guest&&!key){guestFiles.set(info.id,blob);return;}
+  if(guest&&!key){
+    if(guestId)await libraryDB('put',guestId+':'+info.id,blob);
+    guestFiles.set(info.id,blob);return;
+  }
   let value=blob;
   if(local){
     const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -6155,15 +6158,18 @@ async function storeMaterial(info,blob,key=session){
 }
 async function keepGuestFiles(result,key){
   for(const m of result.work?.materials||[]){
-    if(guestFiles.has(m.id))await storeMaterial(m,guestFiles.get(m.id),key);
+    if(guestFiles.has(m.id)||guestId)await storeMaterial(m,await getMaterial(m),key);
   }
 }
 async function removeMaterial(m){
-  if(guest)guestFiles.delete(m.id);
+  if(guest){
+    if(guestId)await libraryDB('delete',guestId+':'+m.id);
+    guestFiles.delete(m.id);
+  }
   else await libraryDB('delete',m.id);
 }
 async function getMaterial(m){
-  const key=session,source=guest?guestFiles.get(m.id):await libraryDB('get',m.id);
+  const key=session,source=guest?guestFiles.get(m.id)||(guestId&&await libraryDB('get',guestId+':'+m.id)):await libraryDB('get',m.id);
   if(!source)throw new Error('Missing file');
   const bytes=local&&!guest?await crypto.subtle.decrypt({name:'AES-GCM',iv:source.iv},key.key,source.bytes):source;
   const file=new Blob([bytes],{type:materialTypes[m.type]});
@@ -6192,7 +6198,7 @@ function libraryPage(){
     <div class="row"><div><small>${files.length} FILES · ${fileSize(files.reduce((n,m)=>n+m.size,0))}</small><h2>Course materials</h2></div>
       <div class="grade-tools"><button class="inline" data-action="fileNote">${icon('edit',17)}New note</button>
       <button class="primary compact" data-action="fileNew">${icon('plus',17)}Upload files</button></div></div>
-    <p>${guest?'Guest files disappear when you leave or reload. Save a profile before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
+    <p>${guest?guestId?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
     <div class="library-tools data-form"><input id="file-search" type="search" placeholder="Find a reading or assignment" aria-label="Search materials" value="${esc(libraryQuery)}">
     <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
@@ -6554,8 +6560,57 @@ function toast(text){
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>el.hidden=true,4200);
 }
+const guestKey='gradtwin.guest.v1';
+let guestId='';
+function restoreGuest(){
+  if(!local||isFile())return false;
+  try{
+    const saved=JSON.parse(localStorage.getItem(guestKey));
+    if(!saved?.id||typeof saved.id!=='string')return false;
+    const restored=readProfile(saved.profile);
+    if(!restored?.work)return false;
+    resetPages();profile=restored;guest=true;session=null;guestId=saved.id;
+    sampleMode=saved.sample===true;
+    if(sampleMode&&saved.original===sourceHash(blindText(profile)))sampleEvidence=blindText(profile);
+    return true;
+  }catch{return false;}
+}
+function rememberGuest(){
+  if(!local||isFile())return;
+  try{
+    const prior=JSON.parse(localStorage.getItem(guestKey));
+    if(guestId&&prior?.id!==guestId)throw Error('Guest session changed');
+    const id=guestId||newRecordId();
+    const payload=JSON.stringify({id,profile,sample:sampleMode,original:sampleMode?sourceHash(sampleEvidence):''});
+    try{localStorage.setItem(guestKey,payload);}
+    catch{localStorage.removeItem(sourceCacheKey);localStorage.setItem(guestKey,payload);}
+    if(!guestId)for(const [key,blob] of guestFiles)libraryDB('put',id+':'+key,blob).catch(()=>{});
+    guestId=id;saveError=false;
+  }catch{saveError=true;}
+  updateSave();
+}
+function forgetGuest(){
+  if(!guestId)return;
+  const id=guestId;
+  if(JSON.parse(localStorage.getItem(guestKey))?.id===id)localStorage.removeItem(guestKey);
+  guestId='';
+  for(const m of profile?.work?.materials||[])libraryDB('delete',id+':'+m.id).catch(()=>{});
+  try{
+    const cached=savedSources().filter(s=>s.id!==deskSources?.id);
+    if(cached.length)localStorage.setItem(sourceCacheKey,JSON.stringify(cached));
+    else localStorage.removeItem(sourceCacheKey);
+    if(generatedSubject)localStorage.removeItem('gradtwin.subject.v1.'+generatedSubject.id);
+  }catch{}
+}
+window.addEventListener('storage',event=>{
+  if(!guestId||!guest||event.key!==guestKey&&event.key!==null)return;
+  if(event.newValue&&JSON.parse(event.newValue)?.id===guestId)return;
+  guestId='';dialog.close();resetPages();profile=null;guest=false;editing=false;draft=fresh();
+  if(locked)signIn();else showStep(0);
+});
 function persist(){
-  if (guest || !profile) return;
+  if (!profile) return;
+  if (guest)return rememberGuest();
   const value=structuredClone(profile), key=session, seq=++saveSequence;
   const g=generation;
   saving=saving.then(async()=>{
@@ -6622,6 +6677,7 @@ function dashboard(){
   editing=false;
   deskMinute=localMinute(new Date());
   profile.work??=newWork();
+  if(guest)persist();
   prepareSources();
   warmSources();
   prepareSubject();
@@ -6692,7 +6748,7 @@ function profilePage(){
   return `<div class="columns"><section class="card"><div class="row"><h2>Student details</h2>
     <button class="inline" data-action="edit">${icon('edit',17)} Edit profile</button></div>
     <dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>
-    <section class="card stack"><h2>Account</h2><p>${guest?'Guest data lasts until you reload or leave this page.':local?'Your profile and workspace are encrypted in this browser.':'Your workspace is saved to your signed-in account.'}</p>
+    <section class="card stack"><h2>Account</h2><p>${guest?isFile()?'Offline guest changes last while this page is open.':'This browser keeps your guest workspace until you end the session. End it before sharing this device.':local?'Your profile and workspace are encrypted in this browser.':'Your workspace is saved to your signed-in account.'}</p>
     ${local&&session?'<button class="secondary" data-action="export">Export encrypted profile</button>':''}
     <button class="secondary" data-action="privacy">Privacy</button>
     <button class="secondary" data-action="feedSettings">Daily feed · ${esc(regionalName()||profile.country)}</button>
@@ -7599,7 +7655,7 @@ function modal(title, body) {
 
 function info(type) {
   const privacy = type === 'privacy';
-  const location = local?'This demo stores a saved profile only in this browser, encrypted with your password. A guest profile disappears when you close or reload this page.':
+  const location = local?'Password-protected profiles are encrypted in this browser. Online guest profiles, chats and files are saved here without a password. End your guest session before handing over a shared device.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
     <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. For other majors, automatic flashcards share your field and year with Kimi. Subject cards can be reused for 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
@@ -7619,7 +7675,7 @@ function savePrompt(onSetup) {
       ${passwordField('newPass','New password')}${passwordField('confirm','Confirm password')}
       <p class="error" role="alert" hidden></p>
       <button class="primary">Save on this device</button>
-      ${onSetup?'<button type="button" class="text-button" data-action="guest">Continue without saving</button>':''}
+      ${onSetup?`<button type="button" class="text-button" data-action="guest">Continue as guest</button><small>${isFile()?'Offline guest changes last until reload.':'Guest work stays in this browser without a password until you end your session.'}</small>`:''}
     </form>`);
   $('#newPass').focus();
 }
@@ -7664,7 +7720,8 @@ async function boot() {
         locked=!!localStorage.getItem(profileKey);
       } catch { deviceAvailable=false; }
     }
-    if (local && document.documentElement?.dataset.preview==='sample'&&!locked) sampleWorkspace();
+    if(restoreGuest())dashboard();
+    else if (local && document.documentElement?.dataset.preview==='sample'&&!locked) sampleWorkspace();
     else if (locked) signIn();
     else if (saved) {
       profile=readProfile(saved);
@@ -7737,6 +7794,7 @@ async function storeLocal(form) {
     if (!dialog.open) return;
     await keepGuestFiles(result,key);
     await saveDevice(result,key);
+    forgetGuest();
     guestFiles.clear();
     session=key;
     profile=result;
@@ -7902,6 +7960,7 @@ document.addEventListener('click',e=>{
       break;
     case 'confirmGuestEnd':
       if(!guest||!dialog.open)break;
+      try{forgetGuest();}catch{toast('Unable to clear guest storage. Please retry.');break;}
       dialog.close();
       if(locked)signIn();
       else {resetPages();draft=fresh();profile=null;guest=false;showStep(0);}

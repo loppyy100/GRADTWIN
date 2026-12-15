@@ -177,7 +177,7 @@ function modal(title, body) {
 
 function info(type) {
   const privacy = type === 'privacy';
-  const location = local?'This demo stores a saved profile only in this browser, encrypted with your password. A guest profile disappears when you close or reload this page.':
+  const location = local?'Password-protected profiles are encrypted in this browser. Online guest profiles, chats and files are saved here without a password. End your guest session before handing over a shared device.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
     <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. For other majors, automatic flashcards share your field and year with Kimi. Subject cards can be reused for 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
@@ -197,7 +197,7 @@ function savePrompt(onSetup) {
       ${passwordField('newPass','New password')}${passwordField('confirm','Confirm password')}
       <p class="error" role="alert" hidden></p>
       <button class="primary">Save on this device</button>
-      ${onSetup?'<button type="button" class="text-button" data-action="guest">Continue without saving</button>':''}
+      ${onSetup?`<button type="button" class="text-button" data-action="guest">Continue as guest</button><small>${isFile()?'Offline guest changes last until reload.':'Guest work stays in this browser without a password until you end your session.'}</small>`:''}
     </form>`);
   $('#newPass').focus();
 }
@@ -242,7 +242,8 @@ async function boot() {
         locked=!!localStorage.getItem(profileKey);
       } catch { deviceAvailable=false; }
     }
-    if (local && document.documentElement?.dataset.preview==='sample'&&!locked) sampleWorkspace();
+    if(restoreGuest())dashboard();
+    else if (local && document.documentElement?.dataset.preview==='sample'&&!locked) sampleWorkspace();
     else if (locked) signIn();
     else if (saved) {
       profile=readProfile(saved);
@@ -315,6 +316,7 @@ async function storeLocal(form) {
     if (!dialog.open) return;
     await keepGuestFiles(result,key);
     await saveDevice(result,key);
+    forgetGuest();
     guestFiles.clear();
     session=key;
     profile=result;
@@ -480,6 +482,7 @@ document.addEventListener('click',e=>{
       break;
     case 'confirmGuestEnd':
       if(!guest||!dialog.open)break;
+      try{forgetGuest();}catch{toast('Unable to clear guest storage. Please retry.');break;}
       dialog.close();
       if(locked)signIn();
       else {resetPages();draft=fresh();profile=null;guest=false;showStep(0);}

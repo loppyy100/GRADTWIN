@@ -51,8 +51,57 @@ function toast(text){
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>el.hidden=true,4200);
 }
+const guestKey='gradtwin.guest.v1';
+let guestId='';
+function restoreGuest(){
+  if(!local||isFile())return false;
+  try{
+    const saved=JSON.parse(localStorage.getItem(guestKey));
+    if(!saved?.id||typeof saved.id!=='string')return false;
+    const restored=readProfile(saved.profile);
+    if(!restored?.work)return false;
+    resetPages();profile=restored;guest=true;session=null;guestId=saved.id;
+    sampleMode=saved.sample===true;
+    if(sampleMode&&saved.original===sourceHash(blindText(profile)))sampleEvidence=blindText(profile);
+    return true;
+  }catch{return false;}
+}
+function rememberGuest(){
+  if(!local||isFile())return;
+  try{
+    const prior=JSON.parse(localStorage.getItem(guestKey));
+    if(guestId&&prior?.id!==guestId)throw Error('Guest session changed');
+    const id=guestId||newRecordId();
+    const payload=JSON.stringify({id,profile,sample:sampleMode,original:sampleMode?sourceHash(sampleEvidence):''});
+    try{localStorage.setItem(guestKey,payload);}
+    catch{localStorage.removeItem(sourceCacheKey);localStorage.setItem(guestKey,payload);}
+    if(!guestId)for(const [key,blob] of guestFiles)libraryDB('put',id+':'+key,blob).catch(()=>{});
+    guestId=id;saveError=false;
+  }catch{saveError=true;}
+  updateSave();
+}
+function forgetGuest(){
+  if(!guestId)return;
+  const id=guestId;
+  if(JSON.parse(localStorage.getItem(guestKey))?.id===id)localStorage.removeItem(guestKey);
+  guestId='';
+  for(const m of profile?.work?.materials||[])libraryDB('delete',id+':'+m.id).catch(()=>{});
+  try{
+    const cached=savedSources().filter(s=>s.id!==deskSources?.id);
+    if(cached.length)localStorage.setItem(sourceCacheKey,JSON.stringify(cached));
+    else localStorage.removeItem(sourceCacheKey);
+    if(generatedSubject)localStorage.removeItem('gradtwin.subject.v1.'+generatedSubject.id);
+  }catch{}
+}
+window.addEventListener('storage',event=>{
+  if(!guestId||!guest||event.key!==guestKey&&event.key!==null)return;
+  if(event.newValue&&JSON.parse(event.newValue)?.id===guestId)return;
+  guestId='';dialog.close();resetPages();profile=null;guest=false;editing=false;draft=fresh();
+  if(locked)signIn();else showStep(0);
+});
 function persist(){
-  if (guest || !profile) return;
+  if (!profile) return;
+  if (guest)return rememberGuest();
   const value=structuredClone(profile), key=session, seq=++saveSequence;
   const g=generation;
   saving=saving.then(async()=>{
@@ -119,6 +168,7 @@ function dashboard(){
   editing=false;
   deskMinute=localMinute(new Date());
   profile.work??=newWork();
+  if(guest)persist();
   prepareSources();
   warmSources();
   prepareSubject();
@@ -189,7 +239,7 @@ function profilePage(){
   return `<div class="columns"><section class="card"><div class="row"><h2>Student details</h2>
     <button class="inline" data-action="edit">${icon('edit',17)} Edit profile</button></div>
     <dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>
-    <section class="card stack"><h2>Account</h2><p>${guest?'Guest data lasts until you reload or leave this page.':local?'Your profile and workspace are encrypted in this browser.':'Your workspace is saved to your signed-in account.'}</p>
+    <section class="card stack"><h2>Account</h2><p>${guest?isFile()?'Offline guest changes last while this page is open.':'This browser keeps your guest workspace until you end the session. End it before sharing this device.':local?'Your profile and workspace are encrypted in this browser.':'Your workspace is saved to your signed-in account.'}</p>
     ${local&&session?'<button class="secondary" data-action="export">Export encrypted profile</button>':''}
     <button class="secondary" data-action="privacy">Privacy</button>
     <button class="secondary" data-action="feedSettings">Daily feed · ${esc(regionalName()||profile.country)}</button>

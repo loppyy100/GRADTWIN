@@ -52,7 +52,7 @@ function gradesPage(){
       <div><small>Needs attention</small><strong>${s.alerts.length}</strong><small>Active subjects</small></div>
     </div>
     <p class="grade-advice">${gradeAdvice(g,s)}</p>
-    <small>Calculated from the credit hours and points you enter. Check your official transcript for your university’s rules.${guest?' This session resets on reload. Use a saved profile to keep your grades.':''}</small>
+    <small>Calculated from the credit hours and points you enter. Check your official transcript for your university’s rules.${guest?' End your guest session before sharing this device.':''}</small>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
     </section>
     ${simulator()}

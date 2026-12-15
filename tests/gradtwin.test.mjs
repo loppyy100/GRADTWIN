@@ -2002,3 +2002,23 @@ test('Role variants reach the evidence window even after full first batches, wit
   assert.ok(summary.sources.some(s=>s.title.includes('软件开发')));
   assert.deepEqual(result.cards.map(c=>c.name),['示例公司 · 软件开发实习生']);
 });
+
+test('Guest refresh preserves planner, classes, chat and theme on every deep link and confirmed exit wipes it',async()=>{
+  const ui=uiContext(async()=>Response.json({configured:false}),new URL(site+'/home'));
+  await signInGuest(ui);
+  ui.profile().work.tasks.push(...logic.buildSchedule({title:'Submit report',kind:'Task',date:logic.shiftDay(logic.dayKey(),2),time:'12:00',remind:0}));
+  ui.profile().work.messages=[{role:'user',content:'Question'},{role:'assistant',content:'Saved answer'}];
+  click(ui,'theme');
+  const saved=ui.store.getItem('gradtwin.guest.v1');assert.ok(saved);
+  for(const route of ['planner','home','career','grades','twin']){
+    const next=uiContext(async()=>Response.json({configured:false}),new URL(site+'/'+route));
+    next.store.setItem('gradtwin.guest.v1',saved);await next.boot();
+    assert.equal(next.profile().name,student.name);assert.equal(next.profile().work.theme,'day');
+    assert.equal(next.profile().work.tasks[0].title,'Submit report');
+    assert.equal(next.profile().work.messages[1].content,'Saved answer');
+    assert.match(next.body.innerHTML,new RegExp(route+'-page'));
+    click(next,'out');click(next,'close');assert.ok(next.store.getItem('gradtwin.guest.v1'));
+    click(next,'out');click(next,'confirmGuestEnd');
+    assert.equal(next.store.getItem('gradtwin.guest.v1'),null);await next.boot();assert.equal(next.profile(),null);
+  }
+});

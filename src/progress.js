@@ -50,7 +50,7 @@ function journalMarkup(){
       <span>${icon(a.mark,24)}</span><strong>${a.title}</strong><small>${a.rule}</small>
       <progress value="${Math.min(a.n,a.goal)}" max="${a.goal}"></progress>
       <small>${pin===a?'Wearing · Remove':a.earned?'Wear pin':a.goal>=300?durationLabel(a.goal-a.n)+' left':a.n+' of '+a.goal+' days'}</small></button>`).join('')}</div>
-    <h3>Recent sessions</h3><p>${guest?'This workspace resets on reload. Use a saved profile to keep your history.':'Your profile keeps the last 300 sessions and your daily totals.'}</p>
+    <h3>Recent sessions</h3><p>${guest?'End your guest session to clear your history.':'Your profile keeps the last 300 sessions and your daily totals.'}</p>
     <div class="log-entries">${studyLog.map(e=>`<div class="row"><div><strong>${esc(e.topic)}</strong><small>${e.day} · ${e.start} · ${e.seconds===e.goal?'Completed':'Stopped early'}</small></div>
       <strong>${durationLabel(e.seconds)}</strong></div>`).join('')||'<p>Start a timer, then stop and save it or let it finish.</p>'}</div>
     </div>`;

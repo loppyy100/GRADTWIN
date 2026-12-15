@@ -25,7 +25,10 @@ function libraryDB(action,id,value){
   });
 }
 async function storeMaterial(info,blob,key=session){
-  if(guest&&!key){guestFiles.set(info.id,blob);return;}
+  if(guest&&!key){
+    if(guestId)await libraryDB('put',guestId+':'+info.id,blob);
+    guestFiles.set(info.id,blob);return;
+  }
   let value=blob;
   if(local){
     const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -35,15 +38,18 @@ async function storeMaterial(info,blob,key=session){
 }
 async function keepGuestFiles(result,key){
   for(const m of result.work?.materials||[]){
-    if(guestFiles.has(m.id))await storeMaterial(m,guestFiles.get(m.id),key);
+    if(guestFiles.has(m.id)||guestId)await storeMaterial(m,await getMaterial(m),key);
   }
 }
 async function removeMaterial(m){
-  if(guest)guestFiles.delete(m.id);
+  if(guest){
+    if(guestId)await libraryDB('delete',guestId+':'+m.id);
+    guestFiles.delete(m.id);
+  }
   else await libraryDB('delete',m.id);
 }
 async function getMaterial(m){
-  const key=session,source=guest?guestFiles.get(m.id):await libraryDB('get',m.id);
+  const key=session,source=guest?guestFiles.get(m.id)||(guestId&&await libraryDB('get',guestId+':'+m.id)):await libraryDB('get',m.id);
   if(!source)throw new Error('Missing file');
   const bytes=local&&!guest?await crypto.subtle.decrypt({name:'AES-GCM',iv:source.iv},key.key,source.bytes):source;
   const file=new Blob([bytes],{type:materialTypes[m.type]});
@@ -72,7 +78,7 @@ function libraryPage(){
     <div class="row"><div><small>${files.length} FILES · ${fileSize(files.reduce((n,m)=>n+m.size,0))}</small><h2>Course materials</h2></div>
       <div class="grade-tools"><button class="inline" data-action="fileNote">${icon('edit',17)}New note</button>
       <button class="primary compact" data-action="fileNew">${icon('plus',17)}Upload files</button></div></div>
-    <p>${guest?'Guest files disappear when you leave or reload. Save a profile before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
+    <p>${guest?guestId?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
     <div class="library-tools data-form"><input id="file-search" type="search" placeholder="Find a reading or assignment" aria-label="Search materials" value="${esc(libraryQuery)}">
     <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
