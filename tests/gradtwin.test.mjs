@@ -2269,3 +2269,18 @@ test('Wrapped PDF list keeps course versions, rooms and full teacher names throu
     assert.equal(schedule.classPlan(result.rows,'2026-12-21',[]).entries.length,18);
   }
 });
+
+test('Submission-week directory coverage is sourced, dated and separate from job results',()=>{
+  const records=runInNewContext(source('src/resources.js')+'\n;campusSeed',{dayKey:()=> '2026-12-16',localMinute:()=> '2026-12-16T12:00'});
+  for(const p of personas)for(const kind of ['events','groups','admissions']){
+    const cards=records(kind,p.school,p.country,'2026-12-16');
+    assert.ok(cards.length>=15,[p.country,kind,cards.length].join(' '));
+    assert.equal(new Set(cards.map(c=>c.name)).size,cards.length);
+    assert.ok(cards.every(c=>c.seeded&&/^https:\/\//.test(c.url)));
+    if(kind==='events'){
+      assert.ok(cards.every((c,i)=>c.time>='2026-12-16'&&(!i||c.time>=cards[i-1].time)));
+      assert.equal(records(kind,p.school,p.country,'2028-01-01').length,0);
+    }
+    if(kind==='admissions')assert.ok(cards.every(c=>c.time==='Check deadline'));
+  }
+});

@@ -32,10 +32,11 @@ function studyChallenge(major){
 function campusSeed(kind,school,country,today=dayKey()){
   const entries=[];
   const add=(url,name,time,description)=>entries.push({name,time,description,location:school,url,seeded:true});
-  const dates=(url,items)=>items.forEach(([time,name])=>{
-    if(time>=today)add(url,name,time,'University calendar · Check campus notices for changes.');
+  const dates=(url,items)=>items.forEach(([time,name,description])=>{
+    if(time>=today&&(time.length===10||today!==dayKey()||time.replace(' ','T')>=localMinute(new Date())))
+      add(url,name,time,description||'University calendar · Check campus notices for changes.');
   });
-  const groups=(url,names)=>names.forEach(name=>add(url,name,'Check next meeting','School directory · Confirm current membership and meeting arrangements.'));
+  const groups=(url,names)=>names.forEach(name=>add(url,name,'Check next meeting','University source · Confirm current membership and meeting arrangements.'));
   const programs=(url,names)=>names.forEach(name=>add(url,name,'Check deadline','Program directory · Check eligibility, intake and dates with the university.'));
   if(/university of (?:the )?bahamas/i.test(school)&&/bahamas/i.test(country)){
     const ub='https://www.ub.edu.bs/';
@@ -55,6 +56,11 @@ function campusSeed(kind,school,country,today=dayKey()){
     ]);
     if(kind==='admissions'){
       programs(ub+'academics/colleges/communication-and-creative-arts/',['Visual Arts','Media Journalism','Music','French','Spanish']);
+      programs(ub+'discover-your-degree-prog/',[
+        'Bachelor · Architecture','Bachelor · Secondary art education','Bachelor · Art education for primary through grade 12',
+        'Bachelor · English','Bachelor · History','Bachelor · Liberal Studies at UB North','Bachelor · Marketing',
+        'Bachelor · Secondary English language and literature education','Post-baccalaureate certification · Art education'
+      ]);
       programs(ub+'ub-private-scholarships/',['UB private scholarships']);
       programs(ub+'admissions/financial-aid-and-scholarships/',['University financial aid']);
     }
@@ -66,16 +72,40 @@ function campusSeed(kind,school,country,today=dayKey()){
       ['2027-01-01','New Year’s Day'],['2027-01-04','Week 19 starts'],['2027-01-11','Winter break begins'],
       ['2027-02-05','Lunar New Year’s Eve'],['2027-02-06','Spring Festival']
     ]);
+    if(kind==='events'){
+      dates('https://eelab.hit.edu.cn/main.htm',[
+        ['2026-12-17 16:30','Electrical lab final exam booking opens','Eligible students can book in the lab course system.'],
+        ['2026-12-19 21:00','Electrical lab revision access ends','Check for available lab seats before visiting.']
+      ]);
+      dates('https://hitee.hit.edu.cn/2026/1201/c17101a408553/page.htm',[
+        ['2026-12-21 14:00','Electrical Engineering open office · Room 30033','Meet the school leadership in the Electrical Engineering Building until 16:00.'],
+        ['2026-12-28 14:00','Electrical Engineering open office · Room K814','Student drop-in session in the Innovation Building until 16:00.'],
+        ['2027-01-04 14:00','Electrical Engineering open office · Room 30022-1','Meet the school leadership in the Electrical Engineering Building until 16:00.']
+      ]);
+      dates('https://hitgs.hit.edu.cn/2026/1215/c17528a409370/page.htm',[
+        ['2026-12-23 20:00','Physics winter school registration closes','Check physics background and English requirements.'],
+        ['2027-01-03','International physics winter school starts','For selected physics students, including eligible undergraduates.'],
+        ['2027-01-04','Nanomedicine winter school starts','For selected graduate students with relevant research experience.']
+      ]);
+      dates('https://hituc.hit.edu.cn/_t967/2026/0928/c17860a402175/page.htm',[
+        ['2027-01-11','Autumn undergraduate course evaluations end']
+      ]);
+    }
     if(kind==='groups'){
       groups('https://computing.hit.edu.cn/cxcy/list.htm',['Intelligent Robotics Club']);
       groups('https://computing.hit.edu.cn/wrxsjlb/list.htm',['Microsoft Student Club']);
       groups('https://cs.hit.edu.cn/HITznsjjlb/list.htm',['Intelligent Data Club']);
+      groups('https://sme.hit.edu.cn/18324/list.htm',[
+        'Competitive Robotics Team','Speedcubing Club','HIT Debate Association','Aimo Magic Club',
+        'HIT Crew Street Dance','Rock Music Society','Tenth Floor A Cappella','Sanda Club','Graduate Tai Chi Association'
+      ]);
       groups('https://studyathit.hit.edu.cn/2026/0923/c18336a401954/page.htm',['Hi-Talk Intercultural Communication Club']);
       groups(hit+'2025/0812/c11969a239051/page.htm',['Symphony Orchestra','Chinese Music Orchestra','Dance Team','Choir','Military Band']);
     }
     if(kind==='admissions'){
       programs('https://enenv.hit.edu.cn/Bachelor/list.htm',['Computer Science and Technology','Artificial Intelligence','Civil Engineering','Architecture','Intelligent Medical Engineering','Business Administration'].map(s=>'Bachelor · '+s));
       programs('https://studyathit.hit.edu.cn/18337/list.htm',['HIT International Students Scholarship','Chinese Government Scholarship · Type A']);
+      programs('https://studyathit.hit.edu.cn/18358/list.htm',['China Link Scholarship Program']);
       programs('https://studyathit.hit.edu.cn/main.htm',['Chinese language program · Long term','Chinese language program · Short term','Exchange program','Pre-university program','Master · Business Administration','Master · Transportation Engineering']);
     }
   }
@@ -93,21 +123,35 @@ function campusSeed(kind,school,country,today=dayKey()){
       groups(unilag+'experts-task-new-generation-of-medical-students-on-technology-use-for-improvement-of-healthcare-delivery/',['Medical Students Association · AMSUL','Dental Students Association · ULADS']);
       groups(unilag+'unilag-students-shine-at-pans-national-convention/',['Pharmacy students · PANS Lagos']);
       groups(unilag+'kb-club-members-pay-courtesy-call-on-vice-chancellor-seek-support-for-upcoming-stack-conference/',['KB Klub']);
+      groups(unilag+'amsul-quiz-club-shines-in-inter-medical-school-competitions/',['AMSUL Quiz Club']);
+      groups(unilag+'2025-compssa-provost-cup-begins-june-14/',['College of Medicine and Pharmaceutical Sciences Students Association']);
+      groups(unilag+'see-what-you-are-doing-now-as-a-roadmap-to-what-you-want-to-be-in-another-10-15-20years-unilag-dsa-charges-fresh-students/',[
+        'Red Cross · UNILAG Chapter','Green Hub','Anti-AIDS Club','Drug-Free Club','Man O’ War · UNILAG Chapter'
+      ]);
+      groups(unilag+'unilag-students-showcase-intellectual-excellence-t-2026-inter-faculty-academic-competitions/',[
+        'Students’ Union · ULSU','Debate Society · ULDS','Junior Chamber International'
+      ]);
+      groups(unilag+'msa-unilag-hosts-debate-and-quiz-competition-may-1/',['Management Students Association']);
     }
     if(kind==='admissions')programs('https://www.admissions.unilag.edu.ng/programmes.html',[
       'Nursing','Physiology','Health Education','Physiotherapy','Pharmacy','Pharmacology','Medical Laboratory Science','Radiography','Medicine and Surgery',
       'Psychology','Dentistry','Biomedical Engineering','Cell Biology and Genetics','Microbiology','Education Biology'
     ].map(s=>'Undergraduate · '+s));
   }
-  return entries;
+  return kind==='events'?entries.sort((a,b)=>a.time.localeCompare(b.time)):entries;
 }
 function deskResults(kind,state){
   const cards=state?.cards||[];
   if(!profile||state!==deskSources?.defaults[kind]||cards.length>=20)return cards;
   const key=name=>sourceTitleKey(name).replace(/^(the|bachelor|undergraduate) /,'');
   const seen=new Set(cards.map(c=>key(c.name)));
-  const more=campusSeed(kind,profile.school,profile.country).filter(c=>!seen.has(key(c.name)));
-  return cards.concat(more.slice(0,20-cards.length));
+  const more=campusSeed(kind,profile.school,profile.country).filter(c=>{
+    const name=key(c.name);
+    if(seen.has(name))return false;
+    seen.add(name);return true;
+  });
+  const all=cards.concat(more.slice(0,20-cards.length));
+  return kind==='events'?all.sort((a,b)=>a.time.localeCompare(b.time)):all;
 }
 function resultCount(state,cards){
   const seeded=cards.filter(c=>c.seeded).length;
