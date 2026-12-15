@@ -122,7 +122,7 @@ function uiContext(webFetch,location,preview=false,AudioContext){
     setTimeout:fn=>{queueMicrotask(fn);},clearTimeout(){}};
   return runInNewContext(scriptContent(source(preview?'GradTwin-preview.html':'GradTwin.html')).replace(/boot\(\);\s*$/,'')+
     '\n;({boot,events,navigate,room,loadFeed,showMap,tabbyPose,forecast,yearPlan,simulate:()=>scenario,interview:()=>practice,readFile:getMaterial,useFile,submitHomework,mailFiles,gmailMessage,reviewLetter,doc:document,win:window,tickSession,toggleRadio,submitChat,runPanel,searchCampus,sampleWorkspace,importProfile,store:localStorage,pageAction,saveTask,saveResume,rememberForm,profile:()=>profile,persisted:()=>saving,showStep,savePrompt,signIn,finish,storeLocal,unlock,clearProfile,'+
-    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList,currentDeck,subjectReady:()=>generatedSubject?.ready})',ctx);
+    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList,currentDeck,subjectReady:()=>generatedSubject?.ready,persist})',ctx);
 }
 
 test('Setup, optional guest path, and dashboard render the entered details',async()=>{
@@ -213,6 +213,12 @@ const sampleEnv={KIMI_API_KEY:'example-test-only'};
 function localFetch(env,transport) {
   return (path,init={})=>localRequest(new Request(new URL(path,local),{...init,headers:{origin:local,...init.headers}}),env,transport);
 }
+// Isolate request-count assertions for user-initiated workflows from background generation.
+function interactiveFetch(env,transport){
+  const request=localFetch(env,transport);
+  return (url,init)=>url==='/api/kimi'&&init?.body&&JSON.parse(init.body).activity==='flashcards'
+    ?Response.json({error:'No automatic deck for this test'},{status:503}):request(url,init);
+}
 const modelReply=content=>Response.json({choices:[{message:{content}}]});
 async function signInGuest(ui){
   await ui.boot();
@@ -282,7 +288,7 @@ test('Kimi requests use the selected platform and return useful key and rate lim
 });
 test('A multi-turn chat remembers prior answers, excludes profile identity, and renders plain text',async()=>{
   const requests=[];
-  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async(_,init)=>{
     requests.push(JSON.parse(init.body));
     return modelReply('Review 2 < 5 and **practice**.');
   }),new URL(local+'/twin'));
@@ -304,7 +310,7 @@ test('A multi-turn chat remembers prior answers, excludes profile identity, and 
 });
 test('Blind Panel sends separate briefs and the reviewed document, with no chat or previous evaluations',async()=>{
   const requests=[];
-  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async(_,init)=>{
     const body=JSON.parse(init.body);
     requests.push(body.messages);
     return modelReply('78\nStrength: clear.\nGap: result.\nNext step: add an outcome.');
@@ -353,7 +359,7 @@ test('An encrypted profile keeps cards, large chats and edited tasks across sign
 const searchEnv={...sampleEnv,TAVILY_API_KEY:'example-tavily-value'};
 const discoveryQuery={kind:'events',school:'Harbin Institute of Technology',country:'China',topic:'AI'};
 const postSearch=async(env,input,transport)=>{
-  const res=await localFetch(env,transport)('/api/discover',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
+  const res=await localFetch(env,transport)('/api/discover',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:logic.dayKey(),...input})});
   assert.equal(res.status,200);
   return res.json();
 };
@@ -500,7 +506,7 @@ test('Example feedback is exclusive to unmodified sample evidence and never show
 });
 test('Starting real panel requests exits the examples and keeps provider feedback separate',async()=>{
   let requests=0;
-  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async(_,init)=>{
     requests++;
     assert.doesNotMatch(init.body,/Test three routes|prewritten/);
     return modelReply('81\nStrength: Useful app.\nGap: Explain weights.\nNext step: Document weights.');
@@ -902,7 +908,7 @@ test('Maps use an offline locator for known landmarks and query other public ven
 });
 test('Study mode takes a topic to TOBULUS, shares the timer and keeps grades out of live chat',async()=>{
   const requests=[];
-  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async(_,init)=>{
     requests.push(JSON.parse(init.body));
     return modelReply('How would you test a model on fresh examples?');
   }),new URL(local+'/home'));
@@ -1013,7 +1019,7 @@ test('The roadmap adapts to duration, links study and planner and preserves edit
 });
 test('Personalized milestones use only the reviewed brief and require acceptance',async()=>{
   const requests=[];
-  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async(_,init)=>{
     requests.push(JSON.parse(init.body));
     return modelReply(JSON.stringify({goals:['Prepare a poster','Test it with classmates','Publish the case study']}));
   }),new URL(local+'/roadmap'));
@@ -1027,7 +1033,7 @@ test('Personalized milestones use only the reviewed brief and require acceptance
 });
 test('The AI interview uses a selected panel gap, isolates answers and saves just a practice recap',async()=>{
   const requests=[];
-  const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async(_,init)=>{
     const messages=JSON.parse(init.body).messages;
     requests.push(messages);
     const item=JSON.parse(messages[1].content);
@@ -1066,7 +1072,7 @@ test('The AI interview uses a selected panel gap, isolates answers and saves jus
   assert.equal(logic.readProfile(ui.profile()).work.practice[0].score,81);
 });
 test('Invalid model output uses locally labeled practice and a limited transparent checklist',async()=>{
-  const ui=uiContext(localFetch(sampleEnv,async()=>modelReply('{"questions":["Only one?"]}')),new URL(local+'/interview'));
+  const ui=uiContext(interactiveFetch(sampleEnv,async()=>modelReply('{"questions":["Only one?"]}')),new URL(local+'/interview'));
   await signInGuest(ui);
   await submitPanel(ui,'interview-form',{brief:'Role\nEngineer\nProjects\nRobot'});
   assert.match(ui.body.innerHTML,/LOCAL PRACTICE/);
@@ -1539,7 +1545,7 @@ test('Production help and planner use student-facing copy with no setup commands
 });
 test('Blind Panel rejects profile-only, pasted-job-only and repetitive evidence before any AI calls',async()=>{
   let calls=0;
-  const ui=uiContext(localFetch(sampleEnv,async()=>{calls++;return modelReply('20\nJunk');}),new URL(local+'/panel'));
+  const ui=uiContext(interactiveFetch(sampleEnv,async()=>{calls++;return modelReply('20\nJunk');}),new URL(local+'/panel'));
   await signInGuest(ui);
   const w=ui.profile().work;
   w.skills='SQL';w.job='Looking for experience in finance and business reporting. '.repeat(5);
@@ -1556,7 +1562,7 @@ test('Blind Panel rejects profile-only, pasted-job-only and repetitive evidence 
 });
 test('A bad draft, malformed provider output or an incomplete run cannot wipe the last Home score',async()=>{
   let calls=0;
-  const ui=uiContext(localFetch(sampleEnv,async()=>{
+  const ui=uiContext(interactiveFetch(sampleEnv,async()=>{
     calls++;
     return modelReply(calls===8?'1\nNo résumé supplied.':'85\nStrength: Good.\nGap: Scope.\nNext step: Add a case.');
   }),new URL(local+'/panel'));
@@ -1917,58 +1923,67 @@ test('Kimi schedule validation requires all seven fields and removes unsupported
   for(const bad of [{...math,extra:true},{...math,day:'March'},{...math,end:'28:40'},{...math,room:undefined}])assert.equal((await call([bad])).status,502);
 });
 
-test('Each major gets 15 different subject questions and Quiz me automatically sends only the question',async()=>{
-  const students=[...personas,{...personas[0],major:'Business Administration'},{...personas[1],major:'Civil Engineering'},{...personas[1],major:'Artificial Intelligence'}];
-  const topics=['negative space','binary search','nursing note','contribution margin','dimensional analysis','overfitting'];
-  for(const [i,p] of students.entries()){
+const newFields=[
+  {major:'Law',country:'Ghana',role:'Legal assistant',school:'University of Ghana'},
+  {major:'Architecture',country:'Vietnam',role:'Architectural intern',school:'Hanoi Architectural University'}
+];
+const modelCards=major=>Array.from({length:20},(_,i)=>({question:major+' question '+i,answer:'Private answer '+i}));
+test('Every major uses Kimi with actual year, course titles and goals and sends only the quiz question',async()=>{
+  const students=[...personas,...newFields,{...personas[0],major:'Business Administration'},{...personas[1],major:'Civil Engineering'},
+    {...personas[1],major:'Artificial Intelligence'},{major:'Pharmacy',country:'Kenya',role:'Pharmacist',school:'University of Nairobi'}];
+  for(const p of students){
     const requests=[];
     const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
-      requests.push(JSON.parse(init.body));return modelReply('Can you illustrate that idea with an example?');
+      const body=JSON.parse(init.body);
+      requests.push(body);
+      return modelReply(body.messages[0].content.includes('flashcards')?JSON.stringify({cards:modelCards(p.major)}):'Can you illustrate that idea with an example?');
     }),new URL(local+'/home'));
     await ui.boot();ui.guestMode();
-    ui.setDraft({...student,...p,work:{...logic.newWork(),tourSeen:true}});
-    await ui.finish();
+    const tasks=logic.buildSchedule({title:'Course A',kind:'Class',count:2,date:logic.dayKey(),time:'09:10',remind:5});
+    ui.setDraft({...student,...p,goals:['study','career'],work:{...logic.newWork(),tasks,tourSeen:true}});
+    await ui.finish();await ui.subjectReady();
     const [key,label,cards]=ui.currentDeck();
-    assert.equal(new Set(cards.map(c=>c[0])).size,15,label);
-    assert.equal(cards.every(c=>c.length===2&&c[0].length<=160&&c[1].length<=500),true);
+    assert.equal(key,'generated');assert.match(label,/Live/);
+    assert.equal(new Set(cards.map(c=>c[0])).size,20,label);
+    assert.ok(cards.every(c=>c.length===2&&c[0].length<=160&&c[1].length<=500));
+    const brief=JSON.parse(JSON.parse(requests[0].messages[1].content).brief);
+    assert.equal(brief.major,p.major);assert.equal(brief.year,'2');
+    assert.deepEqual(brief.courses,['Course A']);assert.equal(brief.goals.length,2);
+    assert.doesNotMatch(JSON.stringify(brief),/Student Example|teacher|room|grades|school|messages/);
     const [q,a]=cards[0];
-    assert.ok(q.toLowerCase().includes(topics[i]),q);
-    assert.doesNotMatch(ui.body.innerHTML,/Study skills/);
     assert.ok(ui.dailyItems().some(t=>t.title===q));
-    assert.notEqual(key,'mine');
-    click(ui,'cardFlip');click(ui,'cardAsk');
-    await new Promise(resolve=>setImmediate(resolve));
+    click(ui,'cardFlip');click(ui,'cardAsk');await new Promise(resolve=>setImmediate(resolve));
     const history=ui.profile().work.messages;
-    assert.equal(history.length,2,label);assert.equal(requests.length,1);
+    assert.equal(history.length,2);assert.equal(requests.length,2);
     assert.ok(history[0].content.endsWith(q));assert.match(history[0].content,/Wait for my attempt/);
-    for(const text of [JSON.stringify(requests),JSON.stringify(history),ui.body.innerHTML])assert.ok(!text.includes(a));
+    for(const text of [JSON.stringify(requests[1]),JSON.stringify(history),ui.body.innerHTML])assert.ok(!text.includes(a));
     assert.equal(ui.win.location.pathname,'/twin');
   }
 });
-test('Unlisted majors get a cached subject deck through the existing model without sharing the student record',async()=>{
-  const requests=[];
-  const cards=Array.from({length:15},(_,i)=>({question:'Poetry question '+i,answer:'Poetry answer '+i}));
-  const transport=localFetch(sampleEnv,async(_,init)=>{
-    requests.push(JSON.parse(init.body));return modelReply(JSON.stringify({cards}));
-  });
-  const make=async(source)=>{
+test('Generated decks follow the profile through reload, course changes, privacy settings and account switches',async()=>{
+  let calls=0;
+  const transport=localFetch(sampleEnv,async()=>modelReply(JSON.stringify({cards:modelCards('Poetry '+ ++calls)})));
+  const start=async(record)=>{
     const ui=uiContext(transport,new URL(local+'/home'));
-    if(source)ui.store.setItem(source.key,source.value);
-    await ui.boot();ui.guestMode();
-    ui.setDraft({...student,major:'Poetry',work:{...logic.newWork(),tourSeen:true}});
-    await ui.finish();await ui.subjectReady();
-    assert.equal(ui.currentDeck()[2].length,15);
-    assert.equal(ui.currentDeck()[2][0][0],cards[0].question);
-    assert.doesNotMatch(ui.body.innerHTML,/Study skills/);
-    return ui;
+    if(record)ui.store.setItem('gradtwin.guest.v1',record);
+    await ui.boot();
+    if(!record){
+      ui.guestMode();ui.setDraft({...student,major:'Poetry',work:{...logic.newWork(),tourSeen:true}});await ui.finish();
+    }
+    await ui.subjectReady();return ui;
   };
-  const first=await make();
-  const key=runInNewContext(source('src/preload.js')+'; "gradtwin.subject.v1."+sourceHash(JSON.stringify(["poetry","2"]))');
-  const value=first.store.getItem(key);assert.ok(value);
-  await make({key,value});
-  assert.equal(requests.length,1);
-  assert.match(JSON.stringify(requests),/Poetry/);
-  assert.doesNotMatch(JSON.stringify(requests),/Student Example|Example University|Ghana|work\.|grades/);
+  const first=await start(),saved=first.store.getItem('gradtwin.guest.v1');
+  assert.ok(saved);assert.equal(first.currentDeck()[2].length,20);
+  const ui=await start(saved);
+  assert.match(ui.currentDeck()[1],/Cached/);assert.equal(calls,1);
+  const p=ui.profile();
+  p.work.tasks.push(...logic.buildSchedule({title:'Rhyme',kind:'Class',count:1,date:logic.dayKey(),time:'09:10',remind:5}));
+  ui.persist();await ui.subjectReady();assert.equal(calls,2);
+  p.goals=['events'];ui.persist();await ui.subjectReady();assert.equal(calls,3);
+  p.work.theme='day';ui.persist();assert.equal(calls,3);
+  p.work.daily=false;p.year='3';ui.persist();assert.equal(ui.currentDeck()[0],'practice');assert.equal(calls,3);
+  click(ui,'out');click(ui,'confirmGuestEnd');assert.equal(ui.store.getItem('gradtwin.guest.v1'),null);
+  const other=await start();assert.equal(calls,4);assert.match(other.currentDeck()[2][0][0],/Poetry 4/);
 });
 
 test('School directory search finds individual groups beyond the first snippet and filters navigation and unrelated campuses',async()=>{
@@ -2139,7 +2154,7 @@ test('Snippets and TOBULUS strip HTML, markdown tables and CSS without losing co
     assert.match(text,/Machine Learning Intern About/);assert.match(text,/Location · Shanghai/);
     assert.doesNotMatch(text,/[#|<>]|button-secondary|hover|https/);
   }
-  const ui=uiContext(localFetch(sampleEnv,async()=>modelReply(raw)),new URL(local+'/twin'));
+  const ui=uiContext(interactiveFetch(sampleEnv,async()=>modelReply(raw)),new URL(local+'/twin'));
   await signInGuest(ui);await ui.submitChat('Explain the posting.');
   assert.match(ui.body.innerHTML,/Location · Shanghai/);
   assert.doesNotMatch(ui.body.innerHTML,/button-secondary|#000000/);
@@ -2214,7 +2229,7 @@ test('Onboarding rejects flood strings and flags a missing goal on submit',async
 });
 
 test('Blind Panel explains that a single model provides the five reviews',async()=>{
-  const ui=uiContext(localFetch(sampleEnv,async()=>modelReply('')),new URL(local+'/panel'));
+  const ui=uiContext(interactiveFetch(sampleEnv,async()=>modelReply('')),new URL(local+'/panel'));
   await ui.boot();await new Promise(resolve=>setImmediate(resolve));ui.sampleWorkspace();ui.navigate('panel');
   assert.match(ui.body.innerHTML,/One AI model reviews/);assert.doesNotMatch(ui.body.innerHTML,/independent reviewers/);
   click(ui,'prepareReview');assert.match(ui.modal.innerHTML,/One model runs five reviews/);

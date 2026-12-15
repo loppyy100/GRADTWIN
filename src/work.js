@@ -26,9 +26,19 @@ function newWork(){
     studyDays:{},studyLog:[],pin:'',termStart:'',applications:[],recalls:[],resumeHistory:[],
     grades:{scale:4,target:3.5,threshold:75,prior:0,priorCredits:0,subjects:[]}};
 }
+function validSubjectCards(cards){
+  return Array.isArray(cards)&&cards.length>0&&cards.length<=20&&cards.every(c=>Array.isArray(c)&&c.length===2&&
+    c.every((s,i)=>typeof s==='string'&&s.trim()&&s.length<=(i?500:160))&&c[0].toLowerCase()!==c[1].toLowerCase())&&
+    new Set(cards.map(c=>c[0].trim().toLowerCase())).size===cards.length;
+}
 function readWork(input) {
   if (!input||typeof input!=='object') return null;
   const value=newWork();
+  // A malformed or expired cache must never lock someone out of their workspace.
+  const cache=input.studyCache;
+  if(typeof cache?.id==='string'&&cache.id.length<48&&Number.isFinite(cache.saved)&&validSubjectCards(cache.cards)){
+    value.studyCache={id:cache.id,saved:cache.saved,cards:cache.cards.map(pair=>pair.slice())};
+  }
   if(input.showPath!==undefined){
     if(typeof input.showPath!=='boolean')return null;
     value.showPath=input.showPath;

@@ -102,6 +102,7 @@ window.addEventListener('storage',event=>{
 });
 function persist(){
   if (!profile) return;
+  if(generatedSubject)prepareSubject();
   if (guest)return rememberGuest();
   const value=structuredClone(profile), key=session, seq=++saveSequence;
   const g=generation;

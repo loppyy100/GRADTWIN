@@ -2286,9 +2286,19 @@ function newWork(){
     studyDays:{},studyLog:[],pin:'',termStart:'',applications:[],recalls:[],resumeHistory:[],
     grades:{scale:4,target:3.5,threshold:75,prior:0,priorCredits:0,subjects:[]}};
 }
+function validSubjectCards(cards){
+  return Array.isArray(cards)&&cards.length>0&&cards.length<=20&&cards.every(c=>Array.isArray(c)&&c.length===2&&
+    c.every((s,i)=>typeof s==='string'&&s.trim()&&s.length<=(i?500:160))&&c[0].toLowerCase()!==c[1].toLowerCase())&&
+    new Set(cards.map(c=>c[0].trim().toLowerCase())).size===cards.length;
+}
 function readWork(input) {
   if (!input||typeof input!=='object') return null;
   const value=newWork();
+  // A malformed or expired cache must never lock someone out of their workspace.
+  const cache=input.studyCache;
+  if(typeof cache?.id==='string'&&cache.id.length<48&&Number.isFinite(cache.saved)&&validSubjectCards(cache.cards)){
+    value.studyCache={id:cache.id,saved:cache.saved,cards:cache.cards.map(pair=>pair.slice())};
+  }
   if(input.showPath!==undefined){
     if(typeof input.showPath!=='boolean')return null;
     value.showPath=input.showPath;
@@ -3128,7 +3138,7 @@ async function toggleRadio(){
   }
 }
 
-// Home review deck. Built-in cards are read-only. Student cards stay in the profile.
+// Example material belongs only to the downloadable demo.
 const courseCards=[
   ['What is overfitting?', 'A model learns the training examples too closely and performs poorly on new examples.'],
   ['Why keep a test set separate?', 'It lets you assess the final model on examples it did not use for training or tuning.'],
@@ -3136,42 +3146,8 @@ const courseCards=[
   ['What does recall measure?', 'Of all actual positives, what fraction did the classifier correctly identify?'],
   ['What is a learning rate?', 'It scales the update made to model parameters at each optimization step.']
 ];
-const studyFamilies=[
-  ['art','Art and design',/\b(?:art|arts|artist|painting|visual communication|graphic design|illustration|sculpture|animation|photography|design|bfa)\b|美术|艺术|设计|绘画/i,[
-    ['How can negative space help you draw a chair?','Draw the shapes between the legs and the back slats. Comparing those gaps makes errors in angle and proportion easier to spot.'],
-    ['What does value mean in a painting?','How light or dark an area appears. A grayscale thumbnail helps you compare values without the distraction of hue.'],
-    ['A poster loses its headline in grayscale. What would you test first?','Increase the light and dark contrast between the letters and their background. Then check a small grayscale copy again.'],
-    ['How do hue and saturation differ?','Hue describes the color family, such as blue. Saturation describes how vivid or muted the color appears.'],
-    ['How can a small shape balance a large one?','A small high-contrast shape can carry enough visual weight to balance a larger muted area on the other side.'],
-    ['What does a vanishing point represent?','In linear perspective it is the point where the projections of parallel lines running away in the same direction appear to meet.'],
-    ['Where is the horizon line in a one-point perspective drawing?','At the viewer’s eye level. The vanishing point for horizontal lines receding straight ahead sits on it.'],
-    ['What is the difference between contour and gesture drawings?','Contour follows edges and boundaries. Gesture captures action, weight and the direction of a pose.'],
-    ['How could you suggest distance without changing object size?','Reduce contrast and edge detail in the background or overlap shapes so one appears behind another.'],
-    ['Why make several thumbnails before a finished illustration?','Small, quick sketches let you compare crops, value groups and focal points before committing to details.'],
-    ['What is the difference between a cast shadow and a form shadow?','An object casts a shadow onto a surface by blocking light. A form shadow appears where the object’s own surface turns away from the light.'],
-    ['How can an artist create visual rhythm?','Repeat a shape, color or interval, then vary the spacing or scale to change the pace.'],
-    ['How is implied texture different from actual texture?','Implied texture is the appearance of a surface created with marks. Actual texture is physically present in the material.'],
-    ['A viewer reads the caption before the title. Which design principle would you revisit?','Visual hierarchy. Test the relative scale, contrast and placement of the two pieces of text.'],
-    ['How would you turn “this image feels tense” into a supported critique?','Point to observable choices such as tight cropping or opposing diagonals, then explain how they create that effect.']
-  ]],
-  ['nursing','Nursing and patient communication',/nurs|medicine|medical|midwi|clinical|health science|mbbs|护理|医学|助产/i,[
-    ['What distinguishes an observation from an interpretation in a nursing note?','An observation reports what someone saw, heard or measured. An interpretation proposes what it might mean. Keep the two distinct.'],
-    ['What is an example of a subjective report?','“I feel tired today” is the speaker’s account of their experience. Attribute the statement to the speaker.'],
-    ['What is the purpose of a structured handover?','It gives the next team member a concise picture of the situation, relevant background, outstanding work and responsibility.'],
-    ['Rewrite “the patient was difficult” using observable language.','For example, “The patient declined the interview and asked to speak later.” Describe the specific words or behavior without a judgment.'],
-    ['What makes a question open-ended?','It invites a description in the person’s own words. “What would you like us to understand?” is one example.'],
-    ['How does teach-back check communication?','The listener explains the information in their own words. Gaps tell the speaker what to explain more clearly.'],
-    ['How can reflective listening check your understanding?','Paraphrase what you heard and invite correction. For example, “It sounds like the timing worries you. Have I understood?”'],
-    ['What makes a fictional classroom case safer to share than a real note?','An invented example can illustrate the same communication problem without including a real person’s identifiers or distinctive details.'],
-    ['What does person-centered communication begin with?','Ask what matters to the person, how they prefer to be addressed and what they want to discuss.'],
-    ['Why record the time of an observation?','It places the observation in sequence and lets another reader distinguish earlier information from a later change.'],
-    ['What is closed-loop communication in a team?','The receiver repeats the message and the sender confirms or corrects it, making misunderstandings visible.'],
-    ['How would you identify the source of a statement from a relative?','Attribute it explicitly, for example, “The person’s sister reports …” so a reader can distinguish it from your own observation.'],
-    ['Why can a leading question distort an interview?','It suggests a preferred answer. “How was your night?” leaves more room for an accurate account than “You slept well, right?”'],
-    ['What makes an outstanding task clear at handover?','State the action, who owns it, the agreed timing and how completion will be communicated.'],
-    ['How can you check that a handover note is concise?','Ask what the next person needs to understand and do. Remove repetition while retaining the source, timing and unresolved questions.']
-  ]],
-  ['ai','Machine learning',/artificial intellig|intelleg|machine learning|data science|\bai\b|人工智能|机器学习|数据科学/i,[...courseCards,
+const offlineExamples=[
+  ['ai','Machine learning · Example',[...courseCards,
     ['How does a validation set differ from a test set?','Validation guides choices such as model settings. An untouched test set estimates final performance.'],
     ['Why can 99% accuracy be misleading?','If 99% of examples have one label, always predicting that label reaches 99% accuracy while missing every minority example.'],
     ['What is data leakage?','Information unavailable at prediction time influences training or evaluation, making performance appear better than it should.'],
@@ -3183,7 +3159,7 @@ const studyFamilies=[
     ['How do classification and regression outputs differ?','Classification predicts categories or their probabilities. Regression estimates numerical quantities.'],
     ['What does one epoch mean in training?','One pass over the training examples, often divided into several batches.']
   ]],
-  ['cs','Computer science',/computer|software|programming|informatics|information (?:technology|systems)|\b(?:cs|cse|it)\b|计算机|软件|信息技术/i,[
+  ['cs','Computer science · Example',[
     ['Why does binary search need sorted data?','The ordering lets each comparison eliminate the half that cannot contain the target.'],
     ['Which element leaves a queue first?','The earliest element still waiting. A queue follows first in, first out.'],
     ['Push A and B onto a stack, pop once, then push C. What is on top?','C. The pop removed B, leaving A below C.'],
@@ -3200,95 +3176,59 @@ const studyFamilies=[
     ['What makes a function pure?','Its result depends only on its inputs and it causes no externally observable side effects.'],
     ['What is the time cost of scanning an unsorted array for an absent key?','Linear in the number of elements. You must check every entry to establish absence.']
   ]],
-  ['business','Business and management',/business|finance|econom|commerce|account|management|marketing|entrepreneur|\b(?:mba|bba)\b|商科|工商管理|经济|会计|金融/i,[
-    ['How does contribution margin per unit help calculate break-even volume?','Subtract variable cost per unit from price. Divide fixed costs by that contribution margin and round up to whole units.'],
-    ['A print sells for 12 and costs 7 to produce. How much does one sale contribute toward fixed costs?','5 per print. Subtract 7 in variable costs from the selling price of 12.'],
-    ['A club spends 100 on setup and earns 5 per ticket after variable costs. How many sales cover setup?','20 tickets. Each contributes 5 toward the 100 setup cost.'],
-    ['How do fixed and variable costs differ?','Within a relevant range, total fixed cost stays constant while total variable cost changes with output.'],
-    ['How can a profitable business run short of cash?','A sale can count as revenue before the customer pays. Bills can fall due before the cash arrives.'],
-    ['What is opportunity cost?','The value of the best alternative given up when choosing one option.'],
-    ['How do revenue and profit differ?','Revenue is earned from sales. Profit is the amount remaining after the relevant expenses are deducted.'],
-    ['What does a customer segment describe?','A group of customers with shared needs or behaviors that matter to a particular product or service.'],
-    ['What makes a value proposition specific?','It identifies whose problem the product solves, the benefit delivered and why that matters compared with other choices.'],
-    ['In a SWOT analysis, where would a new competitor belong?','Under threats. Competition is an external condition, while strengths and weaknesses refer to internal factors.'],
-    ['How does primary market research differ from secondary research?','Primary research collects new data for the current question. Secondary research uses information already collected.'],
-    ['A shop gets 25 orders from 500 visits. What is its order conversion rate?','25 divided by 500 equals 0.05, or 5%.'],
-    ['What does inventory turnover describe?','How often average inventory is sold and replaced in a period. A common measure divides cost of goods sold by average inventory at cost.'],
-    ['Why separate a sunk cost from a future project decision?','An unrecoverable past expense is the same under each future choice. Compare the benefits and costs that can still change.'],
-    ['What does a bottleneck do to a production line?','It limits the overall rate of output. Making another step faster may only increase work waiting at the bottleneck.']
-  ]],
-  ['engineering','Engineering fundamentals',/engineer|mechanical|electrical|civil eng|mechatronic|robotic|工程|机械|电气/i,[
-    ['How can dimensional analysis reveal a mistake in an engineering equation?','Every term being added and both sides of an equality need compatible dimensions. A mismatch exposes an error.'],
-    ['Convert 2.5 metres to millimetres.','2,500 mm. One metre contains 1,000 millimetres.'],
-    ['A model uses area in square metres. How many square metres is 100 square centimetres?','0.01 m². The conversion factor for length must be squared.'],
-    ['What distinguishes a vector from a scalar?','A vector has magnitude and direction. A scalar has magnitude alone. Velocity is a vector and speed is a scalar.'],
-    ['Why define a system boundary before writing a balance?','It identifies what is inside the system and which flows cross into or out of it.'],
-    ['What is a free-body diagram?','An isolated sketch of a chosen body showing the external forces and moments acting on it.'],
-    ['What does static equilibrium require for a rigid body?','Zero net force and zero net moment, with the body at rest.'],
-    ['How do stress and strain differ?','Average normal stress is axial force divided by cross-sectional area. Engineering normal strain is change in length divided by original length.'],
-    ['How do accuracy and precision differ?','Accuracy is closeness to a reference value. Precision is agreement among repeated measurements.'],
-    ['What does a tolerance of 10 ± 0.2 mm permit?','Dimensions from 9.8 to 10.2 mm, inclusive.'],
-    ['How do power and energy relate?','Power is the rate of energy transfer. One watt is one joule per second.'],
-    ['What is the efficiency of a system that delivers 80 J from 100 J of input?','80%. Divide useful output energy by input energy and multiply by 100.'],
-    ['Why test a model at a limiting case?','An input with a known outcome can expose a sign, scale or assumption error even when the equation has consistent units.'],
-    ['What separates a design constraint from an objective?','A constraint sets a condition a design must meet. An objective describes what to improve among feasible designs.'],
-    ['How do verification and validation differ in design?','Verification checks the stated specifications. Validation checks whether the design meets the intended user need.']
-  ]]
 ];
 let deck='',cardNumber=0,showAnswer=false;
 function resetReview(){
   deck='';cardNumber=0;showAnswer=false;
 }
-// Prefer an immediate subject deck. New subjects can use Kimi without sharing student records.
-function seededSubject(major){
-  const exact=studyFamilies.find(([, ,pattern])=>pattern.test(major));
-  if(!exact)return null;
-  const [key,label,,cards]=exact;
-  return [key,label,cards];
-}
 let generatedSubject=null;
+function studyContext(){
+  const {major,year,duration,goals,role}=profile;
+  const courses=courseNames().slice(0,48);
+  return {major,year,duration,role,courses,goals:goals.map(k=>focuses[k][0]).sort()};
+}
 function subjectPrompts(){
   const {major,work}=profile;
   const subject=work.grades.subjects[0]?.name||work.tasks.find(t=>t.kind==='Class')?.title||major;
-  return ['practice',subject+' · Course prompts',[
+  return ['practice',subject+' · Local practice',[
     ['Which two terms from '+subject+' are easily confused?','Define both using your course materials. Give an example that fits one definition and fails the other.'],
     ['What evidence would change a conclusion from your latest '+subject+' class?','Name the claim, the evidence behind it and an observation that would make you revise it.'],
     ['Where could a method from '+subject+' give a misleading result?','Describe the method, an assumption it depends on and a case where that assumption breaks.']
   ]];
 }
-function validSubjectCards(cards){
-  return Array.isArray(cards)&&cards.length>0&&cards.length<=15&&cards.every(c=>Array.isArray(c)&&c.length===2&&
-    c.every((s,i)=>typeof s==='string'&&s.trim()&&s.length<=(i?500:160)))&&new Set(cards.map(c=>c[0].toLowerCase())).size===cards.length;
-}
-function prepareSubject(){
-  const {major,year,work}=profile;
-  const id=sourceHash(JSON.stringify([major.toLowerCase(),year]));
-  if(generatedSubject?.id===id)return;
-  generatedSubject=null;
-  if(seededSubject(major))return;
-  const cacheKey='gradtwin.subject.v1.'+id;
-  const state=generatedSubject={id,major,cards:null};
-  try{
-    const saved=JSON.parse(localStorage.getItem(cacheKey));
-    if(saved?.saved>Date.now()-30*86400000&&validSubjectCards(saved.cards)){state.cards=saved.cards;return;}
-  }catch{}
-  if(!work.daily||isFile()||!window.location)return;
-  state.ready=askKimi({activity:'flashcards',count:15,brief:JSON.stringify({topic:major,year})}).then(({data})=>{
-    if(generatedSubject!==state||!validSubjectCards(data?.cards))return;
+function prepareSubject(retry=false){
+  if(!profile?.work||editing)return;
+  const {major,school,country,work}=profile,context=studyContext();
+  const id=sourceHash(JSON.stringify([country,school,context]));
+  const enabled=!!(work.daily&&!isFile()&&window.location);
+  const old=generatedSubject;
+  if(old?.work===work&&old.id===id&&old.enabled===enabled&&(!retry||old.pending||old.cards))return;
+  if(old?.id!==id&&['generated','practice'].includes(deck))resetReview();
+  const state=generatedSubject={id,work,enabled,cards:null};
+  const cache=work.studyCache;
+  if(cache?.id===id&&cache.saved>Date.now()-30*86400000&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
+    state.cards=cache.cards;state.cached=true;return;
+  }
+  delete work.studyCache;
+  if(!enabled)return;
+  state.pending=true;
+  state.ready=askKimi({activity:'flashcards',count:20,brief:JSON.stringify(context)}).then(({data})=>{
+    if(generatedSubject!==state||profile?.work!==work||!work.daily||!validSubjectCards(data?.cards))return;
+    // Keep the current question stable if a student has already started reviewing it.
+    if(showAnswer&&!deck)deck=currentDeck()[0];
     state.cards=data.cards;
-    try{localStorage.setItem(cacheKey,JSON.stringify({saved:Date.now(),cards:state.cards}));}catch{}
-    if(!deck&&!showAnswer)cardNumber=cardQueue(state.cards,work.recalls)[0]?.i??0;
-    else if(showAnswer&&!deck)deck='practice';
-    updateReview();
-  }).catch(()=>{});
+    work.studyCache={id,saved:Date.now(),cards:state.cards};
+    if(!deck)cardNumber=cardQueue(state.cards,work.recalls)[0]?.i??0;
+    persist();
+  }).catch(()=>{}).finally(()=>{
+    state.pending=false;
+    if(generatedSubject===state&&!editing)updateReview();
+  });
 }
 function reviewChoices(){
-  const {major,work}=profile;
-  const subject=seededSubject(major);
-  const list=subject?[subject]:[subjectPrompts()];
-  if(!subject&&generatedSubject?.major===major&&generatedSubject.cards)list.unshift(['generated',major+' · TOBULUS',generatedSubject.cards]);
-  if(subject?.[0]==='ai')list.push(seededSubject('Computer science'));
-  if(subject?.[0]==='cs')list.push(seededSubject('Machine learning'));
+  const {major,work}=profile,state=generatedSubject;
+  const list=sampleMode&&isFile()?[...offlineExamples]:[subjectPrompts()];
+  if(state?.work===work&&state.cards)list.unshift(['generated',major+' · Kimi · '+(state.cached?'Cached':'Live'),state.cards]);
   work.decks?.forEach((d,i)=>list.push(['saved-'+i,d.name,d.cards]));
   if(work.cards.length)list.push(['mine','My cards',work.cards]);
   return list;
@@ -3335,6 +3275,7 @@ function reviewMarkup(){
     <button class="inline" data-action="cardNew">${icon('plus',16)}New card</button></div>
     <div class="deck-choice"><select id="deck-selector" aria-label="Flashcard deck">
     ${reviewChoices().map(([k,name])=>`<option value="${k}" ${k===key?'selected':''}>${esc(name)}</option>`).join('')}</select>${icon('down',16)}</div>
+    ${key==='practice'?`<small role="status">${generatedSubject?.pending?'Kimi is preparing your course deck.':generatedSubject?.cards?'Your Kimi deck is ready in the deck list.':'Local prompts for your course.'} ${generatedSubject?.enabled&&!generatedSubject.pending&&!generatedSubject.cards?'<button class="inline" data-action="retrySubject">Retry Kimi</button>':''}</small>`:''}
     <button type="button" class="index-card ${showAnswer?'reverse':''}" data-action="cardFlip" aria-pressed="${showAnswer}">
       <span class="card-face" aria-live="polite">
         <small>${showAnswer?'Answer':'Question'} · ${index+1} / ${cards.length} · ${nextDue&&nextDue>dayKey()?'Due '+nextDue:queue.length+' due'}</small>
@@ -3378,6 +3319,7 @@ function saveCard(form){
 function reviewAction(action){
   switch(action){
     case 'againCard':case 'goodCard':case 'easyCard':rateFlashcard(['againCard','goodCard','easyCard'].indexOf(action));return true;
+    case 'retrySubject':prepareSubject(true);updateReview();return true;
     case 'cardNew':cardEditor(false);return true;
     case 'cardEdit':cardEditor(true);return true;
     case 'cardFlip':showAnswer=!showAnswer;break;
@@ -5774,8 +5716,8 @@ function feedAction(action,button){
     case 'feedSettings':modal('Daily feed',`<form class="stack data-form" id="feed-form">
       <p>${esc(profile.school)} · ${esc(profile.country)}</p>
       <label>City or region<input name="region" maxlength="80" placeholder="${esc(regionalName()||profile.country)}" value="${esc(profile.work.region)}"></label>
-      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news and school photos</label>
-      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
+      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news, school photos and flashcards</label>
+      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Kimi receives your year, goals and course titles for flashcards. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
     case 'feedRecall':deck='';cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
     case 'map':{const item=resultList(kind)[index];if(item)showMap(item,kind);break;}
@@ -6934,6 +6876,7 @@ window.addEventListener('storage',event=>{
 });
 function persist(){
   if (!profile) return;
+  if(generatedSubject)prepareSubject();
   if (guest)return rememberGuest();
   const value=structuredClone(profile), key=session, seq=++saveSequence;
   const g=generation;
@@ -7992,7 +7935,7 @@ function info(type) {
   const location = local?'Password-protected profiles are encrypted in this browser. Online guest profiles, chats and files are saved here without a password. End your guest session before handing over a shared device.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
-    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. For other majors, automatic flashcards share your field and year with Kimi. Subject cards can be reused for 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
+    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. Automatic flashcards share your field, program length, year, course titles, career target and goals with Kimi. Your profile stores this deck for up to 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
     <button type="button" class="primary" data-action="close">Got it</button>`);
 }
 
@@ -8102,7 +8045,7 @@ async function finish() {
     } else await account('PUT',result);
     await wait(editing?350:950);
     const timerSaved=editing&&previousSession!==profile.work.studyLog[0];
-    if(editing&&profile.major!==result.major)resetReview();
+    if(editing){resetReview();generatedSubject=null;}
     if(timerSaved)for(const key of ['studyDays','studyLog','pin'])result.work[key]=profile.work[key];
     profile=result;
     if(timerSaved)persist();
