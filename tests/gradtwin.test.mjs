@@ -2234,3 +2234,11 @@ test('Setup preserves four-digit age input for validation and only signals error
   ui.events.submit({target:form,preventDefault(){}});
   assert.match(ui.el('#age-error').textContent,/120/);
 });
+
+test('Prepare email requires at least one selected file',async()=>{
+  const ui=await openPreview();ui.navigate('library');
+  assert.match(ui.body.innerHTML,/id="mail-open" data-action="mailOpen" disabled/);
+  const id=ui.profile().work.materials[0].id;
+  click(ui,'filePick',{id});assert.equal(ui.el('#mail-open').disabled,false);
+  click(ui,'filePick',{id});assert.equal(ui.el('#mail-open').disabled,true);
+});

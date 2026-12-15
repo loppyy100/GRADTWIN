@@ -6447,7 +6447,7 @@ function libraryPage(){
     <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option value="${esc(c)}" ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   </section>
   <div class="row hand-in"><div><h2>Submit homework</h2><small>Use Attach on each file, then review the email.</small></div>
-    <button class="secondary compact" id="mail-open" data-action="mailOpen">${icon('send',17)} Prepare email (${picked.size})</button></div>
+    <button class="secondary compact" id="mail-open" data-action="mailOpen" ${picked.size?'':'disabled'}>${icon('send',17)} Prepare email (${picked.size})</button></div>
   <div id="materials">${libraryList()}</div>`;
 }
 function fileForm(note){
@@ -6538,6 +6538,7 @@ function fileAction(action,button){
     case 'filePick':
       letter=null;
       if(picked.has(id))picked.delete(id);else picked.add(id);
+      $('#mail-open').disabled=!picked.size;
       $('#mail-open').innerHTML=icon('send',17)+' Prepare email ('+picked.size+')';
       $('#materials').innerHTML=libraryList();break;
     case 'fileStudy':case 'fileGet':case 'fileView':useFile(m,action);break;
