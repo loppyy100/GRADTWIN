@@ -421,6 +421,20 @@ async function normalizedScan(file){
     throw Error('Crop the photo to the timetable and retry.');
   }finally{image.close?.();}
 }
+// Use the browser's on-device recognizer when available. Keep grid coordinates.
+async function localScanPages(scans,table){
+  const reader=new window.TextDetector(),pages=[];
+  for(const scan of scans){
+    const image=scan instanceof Blob?await createImageBitmap(scan):scanCanvas(scan);
+    try{
+      const words=await reader.detect(image);
+      pages.push(words.map(({rawValue:s,boundingBox:b})=>({
+        s:s.trim(),x:b.x,w:b.width,y:-(b.y+b.height/2)
+      })).filter(w=>w.s));
+    }finally{image.close?.();}
+  }
+  return readTimetableRows(pages,table);
+}
 async function readScheduleFile(file,ai,table,input){
   if(file.size>12582912)throw Error('Choose a timetable under 12 MB.');
   if(/\.(?:xlsx|ods|csv|tsv|txt)$/i.test(file.name))return parseTimetableText(await workbookText(file),table);
@@ -430,23 +444,34 @@ async function readScheduleFile(file,ai,table,input){
   if(!image&&!scans.length&&parsed.source.trim())return parsed;
   if(!input.isConnected)return;
   $('#schedule-note').textContent='Reading text from the scan…';
-  if(ai&&scans.length){
-    try{
-      for(const scan of scans){
-        if(!input.isConnected)return;
-        const jpeg=await normalizedScan(scan);
-        if(!input.isConnected)return;
-        const {data}=await askKimi({activity:'timetable-ocr',image:jpeg});
-        const extra=parseTimetableText(data.source,table);
-        parsed.source+='\n'+data.source;
-        parsed.monday||=extra.monday;
-        parsed.rows.push(...extra.rows);parsed.limited||=extra.limited;
+  const missed=[],readers=new Set();
+  for(const scan of scans){
+    if(!input.isConnected)return;
+    let extra;
+    if(ai)try{
+      const jpeg=await normalizedScan(scan);
+      if(!input.isConnected)return;
+      const {data}=await askKimi({activity:'timetable-ocr',image:jpeg});
+      if(data?.source?.trim()){
+        extra=parseTimetableText(data.source,table);
+        readers.add('Kimi vision');
       }
-      return {...parsed,scan:true};
-    }catch(e){if(!scanSupport())throw Error('Image recognition failed. '+e.message);}
+    }catch{/* Try local recognition for this page. */}
+    if(!extra&&window.TextDetector)try{
+      extra=await localScanPages([scan],table);
+      if(extra.source.trim())readers.add('On-device OCR');
+    }catch{/* Preserve any other readable pages. */}
+    if(!extra?.source.trim()){missed.push(scan);continue;}
+    parsed.source+='\n'+extra.source;
+    parsed.monday||=extra.monday;
+    parsed.rows.push(...extra.rows);parsed.limited||=extra.limited;
   }
-  if(scanSupport())return {...await scanTimetable(file,table),scan:true};
-  throw Error('For images, open GradTwin online with TOBULUS enabled, or paste the recognized text below.');
+  if((missed.length||!parsed.source.trim())&&scanSupport())try{
+    const local=await scanTimetable(file,table);
+    if(local.source.trim())return {...local,scan:'Local OCR'};
+  }catch{/* The text layer may still be usable. */}
+  if(!parsed.source.trim())throw Error('Couldn’t read the scan. Try a sharper image with Kimi enabled or paste the timetable text.');
+  return {...parsed,scan:[...readers].join(' + '),partial:missed.length>0};
 }
 async function chooseTimetable(input,paste=false){
   const file=paste?null:input.files[0];
@@ -462,7 +487,7 @@ async function chooseTimetable(input,paste=false){
     if(!active()||!parsed)return;
     if(parsed.source.length>45000)throw Error('Choose fewer timetable pages, up to 45,000 characters.');
     $('#schedule-text').value=parsed.source;
-    parsed.note=parsed.scan?'Scan read. Verify names and numbers.':'Read on this device.';
+    parsed.note='Local parser · Check names and times.';
     if(ai&&parsed.source.trim()){
       $('#schedule-note').textContent='TOBULUS is arranging the classes…';
       try{
@@ -470,10 +495,12 @@ async function chooseTimetable(input,paste=false){
         if(!active())return;
         if(data.classes.length){
           parsed=reconcileTimetable(parsed,data.classes,table);
-          parsed.note=parsed.scan?'TOBULUS read the scan. Check names and times.':'Arranged by TOBULUS.';
-        }else parsed.note='TOBULUS found no matches. Check the local results.';
-      }catch{parsed.note='TOBULUS was unavailable. Check the local results.';}
+          parsed.note='Arranged by Kimi · Checked against local extraction.';
+        }else parsed.note='Kimi found no matches. Showing local parser results.';
+      }catch{parsed.note='Kimi arrangement unavailable. Showing local parser results.';}
     }
+    if(parsed.scan)parsed.note=parsed.scan+' · '+parsed.note;
+    if(parsed.partial)parsed.note='Some scanned pages could not be read. Review the partial timetable. '+parsed.note;
     if(active())timetablePreview(parsed);
   }catch(e){if(active())$('#schedule-note').textContent=e.message;}
   finally{
@@ -482,6 +509,21 @@ async function chooseTimetable(input,paste=false){
       updatePeriods();
     }
   }
+}
+function classStudySlots(entries,existing,now=new Date()){
+  const schedule=[...existing,...entries],slots=[],days=new Set();
+  const room=Math.min(3,plannerLimit-schedule.length);
+  for(const item of entries){
+    if(slots.length>=room)break;
+    const date=item.when.slice(0,10);
+    if(!item.end||date+'T'+item.end<localMinute(now)||days.has(date))continue;
+    const first=minutesAt(item.end)+5;
+    const [slot]=openBlocks(schedule,{start:date,deadline:date+'T21:05',from:first/60,count:1,now});
+    if(!slot||slot.date!==date||minutesAt(slot.time)>first+90)continue;
+    slots.push({...slot,title:('Review '+item.title).slice(0,150)});
+    days.add(date);
+  }
+  return slots;
 }
 function countSchedule(changed){
   const elements=[...document.querySelectorAll('.course-row')];
@@ -509,8 +551,12 @@ function countSchedule(changed){
   const plan=classPlan(rows,$('#term-start').value,profile.work.tasks,$('#skip-weeks').value);
   const {entries,errors,conflicts,duplicates}=plan;
   if(!validPeriods(periodSettings()))errors.push('Check your period times.');
+  const slots=plan.slots=errors.length?[]:classStudySlots(entries,profile.work.tasks);
   $('#schedule-count').innerHTML=!rows.length?'':`<strong>${entries.length} sessions · ${duplicates} duplicates skipped</strong>
     ${errors.length?`<p class="error">${esc(errors[0])}</p>`:''}
+    ${slots.length?`<fieldset class="stack"><legend>Optional study time after class</legend>
+      <small>Calculated locally from your classes and existing plans. Select any to add.</small>
+      ${slots.map(s=>`<label class="scale-check"><input type="checkbox" name="study-slot" value="${s.date}T${s.time}">${dateLabel(s.date)} · ${s.time}–${s.end} · ${esc(s.title)}</label>`).join('')}</fieldset>`:''}
     ${conflicts.length?`<details><summary>${conflicts.length} timetable overlaps</summary>${conflicts.slice(0,20).map(s=>`<small>${esc(s)}</small>`).join('')}</details>
       <label><input type="checkbox" id="accept-overlap" required> Keep overlapping classes</label>`:''}`;
   $('#schedule-save').disabled=$('#schedule-pdf').disabled||!!errors.length||!entries.length;
@@ -519,17 +565,20 @@ function countSchedule(changed){
 function saveSchedule(){
   if($('#schedule-pdf').disabled)return;
   const allow=$('#accept-overlap')?.checked;
-  const {entries,errors,conflicts}=countSchedule();
+  const selected=new Set([...document.querySelectorAll('[name="study-slot"]:checked')].map(el=>el.value));
+  const {entries,errors,conflicts,slots}=countSchedule();
   if(!entries.length||errors.length||conflicts.length&&!allow)return;
   const batch=newRecordId();
   profile.work.tasks.push(...entries.map(entry=>({...entry,id:newRecordId(),batch})));
+  const study=slots.filter(s=>selected.has(s.date+'T'+s.time));
+  for(const s of study)profile.work.tasks.push({id:newRecordId(),batch,kind:'Study',title:s.title,when:s.date+'T'+s.time,end:s.end,remind:5,done:false});
   profile.work.termStart=$('#term-start').value;
   const table=periodSettings();
   if(JSON.stringify(table)===JSON.stringify(defaultPeriods))delete profile.work.periods;
   else profile.work.periods=table;
   selectedDay=(entries.find(e=>e.when.slice(0,10)>=dayKey())||entries[0]).when.slice(0,10);
   dialog.close();persist();navigate('planner');checkReminders();
-  toast(entries.length+' class sessions added to Planner.');
+  toast(entries.length+' class sessions'+(study.length?' and '+study.length+' study blocks':'')+' added to Planner.');
 }
 function scheduleAction(action,button){
   if(action==='importSchedule')timetableDialog();
@@ -553,7 +602,7 @@ function scheduleAction(action,button){
     countSchedule();$('#schedule-rows .course-row:last-child select').focus();
   }else if(action==='undoSchedule'){
     const batch=profile.work.tasks.findLast(t=>t.batch)?.batch;
-    if(batch)modal('Remove last timetable?',`<p>This removes all ${profile.work.tasks.filter(t=>t.batch===batch).length} class sessions from your last import, including completed classes. Individually edited classes stay.</p><div class="buttons"><button class="secondary" data-action="close">Cancel</button><button class="primary danger" data-action="confirmUndo" data-id="${esc(batch)}">Remove sessions</button></div>`);
+    if(batch)modal('Remove last timetable?',`<p>This removes all ${profile.work.tasks.filter(t=>t.batch===batch).length} planner entries from your last import, including completed classes. Individually edited classes stay.</p><div class="buttons"><button class="secondary" data-action="close">Cancel</button><button class="primary danger" data-action="confirmUndo" data-id="${esc(batch)}">Remove sessions</button></div>`);
   }else if(action==='confirmUndo'){
     profile.work.tasks=profile.work.tasks.filter(t=>t.batch!==button.dataset.id);
     const previous=profile.work.tasks.findLast(t=>t.batch&&t.week);

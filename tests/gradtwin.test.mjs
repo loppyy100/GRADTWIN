@@ -1216,8 +1216,8 @@ test('Missing attachments and extra recipients abort mail preparation before a r
 });
 
 
-const schedule=runInNewContext([shared,source('src/schedule-schema.js').replace(/^export .*;$/gm,''),source('src/sheets.js'),source('src/timetable.js'),
-  ';({readTimetableRows,parseTimetableText,weekNumbers,classPlan,semesterWeek,reconcileTimetable,defaultPeriods,periodHours,checkedTimetable,delimitedRows,sheetColumns})'].join('\n'),{...web});
+const schedule=runInNewContext([shared,source('src/schedule-schema.js').replace(/^export .*;$/gm,''),source('src/sheets.js'),source('src/today.js'),source('src/timetable.js'),
+  ';({readTimetableRows,parseTimetableText,weekNumbers,classPlan,semesterWeek,reconcileTimetable,defaultPeriods,periodHours,checkedTimetable,delimitedRows,sheetColumns,classStudySlots})'].join('\n'),{...web,document:{addEventListener(){}},setInterval(){}});
 
 test('The bundled offline PDF reader reconstructs weekday columns and schedules a full semester',async()=>{
   const compressed=source('GradTwin.html').match(/const compressed=Uint8Array.from\(atob\('([a-zA-Z0-9+/=]+)'\)/)[1];
@@ -2298,4 +2298,14 @@ test('Submission-week directory coverage is sourced, dated and separate from job
     }
     if(kind==='admissions')assert.ok(cards.every(c=>c.time==='Check deadline'));
   }
+});
+
+test('Timetable review suggests only future study slots with buffers around combined bookings',()=>{
+  const entries=['08:00','10:00','13:00'].map((time,i)=>({kind:'Class',title:'Studio',when:'2027-01-04T'+time,end:['09:45','11:45','14:45'][i]}));
+  entries.push({...entries[0],when:'2027-01-05T08:00'});
+  const existing=[{kind:'Task',when:'2027-01-04T11:50',end:'12:20'}];
+  const slots=schedule.classStudySlots(entries,existing,new Date('2027-01-04T07:30'));
+  assert.deepEqual(Array.from(slots,s=>[s.date,s.time,s.end]),[['2027-01-04','12:25','12:50'],['2027-01-05','09:50','10:15']]);
+  assert.equal(schedule.classStudySlots(entries,existing,new Date('2027-01-05T11:30')).length,0);
+  assert.equal(existing.length,1);assert.equal(schedule.classStudySlots([],existing).length,0);
 });
