@@ -1039,16 +1039,16 @@ test('The AI interview uses a selected panel gap, isolates answers and saves jus
   assert.equal(requests.length,0);
   await submitPanel(ui,'interview-form',{brief});
   assert.match(ui.body.innerHTML,/Why this approach/);assert.doesNotMatch(ui.body.innerHTML,/How did you measure/);
-  await submitPanel(ui,'answer-form',{answer:'My private first example.'});
+  await submitPanel(ui,'answer-form',{answer:'My private first example used a shorter route to reduce walking time.'});
   assert.match(ui.body.innerHTML,/75\/100/);
   click(ui,'retryPractice');
-  await submitPanel(ui,'answer-form',{answer:'My second try.'});
+  await submitPanel(ui,'answer-form',{answer:'My second try worked because I checked every route on the map.'});
   assert.match(ui.body.innerHTML,/Previous 75/);
   assert.doesNotMatch(JSON.stringify(requests.at(-1)),/private first/);
   click(ui,'practiceTask',{index:'0'});assert.match(ui.modal.innerHTML,/Describe the benchmark/);
   click(ui,'close');click(ui,'nextPractice');
   for(let i=1;i<3;i++){
-    await submitPanel(ui,'answer-form',{answer:'One specific example.'});
+    await submitPanel(ui,'answer-form',{answer:'I compared the two routes and measured walking times for each.'});
     click(ui,'nextPractice');
   }
   assert.equal(work.practice.length,1);
@@ -1332,7 +1332,7 @@ test('Campus photos must have a Commons source, attribution and landscape format
   work.photo='data:text/html,arbitrary';assert.equal(model.readProfile({...student,work}),null);
 });
 
-const features=runInNewContext([shared,...['today','grades','career','admissions','interview','study','search'].map(n=>source('src/'+n+'.js')),
+const features=runInNewContext([shared,source('src/evidence.js').replace(/^export /gm,''),...['today','grades','career','admissions','interview','study','search'].map(n=>source('src/'+n+'.js')),
   ';({dailySnapshot,openBlocks,forecastResults,scoreTrend,recommendRoles,resumeSignals,localChecklist,nextProbe,cardQueue,recallKey,practiceComparison,eventFit})'
 ].join('\n'),{...web,document:{addEventListener(){}},setInterval(){},profile:{work:{tasks:[{when:'2027-03-01T10:00',kind:'Class',title:'Lab'}]}},icon:()=>'',esc:s=>s});
 test('Next up distinguishes a current class, a missed task and the next day',()=>{
@@ -2059,4 +2059,18 @@ test('Admissions only carries official closing evidence into the shortlist',asyn
   await ui.sourceState().pending;ui.navigate('admissions');
   const i=ui.programResults().findIndex(c=>!c.verified);click(ui,'saveProgram',{index:String(i)});
   assert.match(ui.modal.innerHTML,/name="deadline"[^>]+value=""/);
+});
+
+test('Nonsense cannot score on either the interview model or local checklist',async()=>{
+  const ui=await openPreview();ui.navigate('interview');
+  assert.doesNotMatch(ui.body.innerHTML,/I worked on…/);
+  await submitPanel(ui,'interview-form',{brief:'Role\nDesigner'});
+  const answer='I built banana banana banana because tested improved saved result 999%';
+  await submitPanel(ui,'answer-form',{answer});
+  assert.equal(ui.interview().attempts[0].score,0);
+  for(const [text,score] of [[answer,0],['I built because improved saved tested 999%',0],['I improved the response rate by 999% by adding a form.',25]]){
+    const res=await localFetch(sampleEnv,async()=>assert.fail('Junk sent to the provider'))('/api/kimi',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({activity:'feedback',brief:'Example',question:'Which result?',answer:text})});
+    assert.equal((await res.json()).data.score,score);
+  }
 });

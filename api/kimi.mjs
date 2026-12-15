@@ -1,4 +1,4 @@
-import {reviewProblem} from '../src/evidence.js';
+import {reviewProblem,interviewIssue} from '../src/evidence.js';
 import {timetableSchema,checkedTimetable} from '../src/schedule-schema.js';
 const reviewers = {
   ats:'ATS reviewer. Check structure, skill terms and alignment to the supplied target. Simulate a screening review without claiming results from an actual ATS.',
@@ -38,6 +38,10 @@ export async function kimiRequest(request,env,transport=fetch) {
   if(input.activity!==undefined){
     messages=coachingPrompt(input);
     if(!messages||judge!==undefined)return response({error:'Check the activity and the supplied text.'},400);
+    if(input.activity==='feedback'){
+      const issue=interviewIssue(input.answer);
+      if(issue)return response({data:issue});
+    }
   }else if (judge!==undefined) {
     if (typeof judge!=='string'||!Object.hasOwn(reviewers,judge)||typeof input.evidence!=='string'||!input.evidence.trim()||input.evidence.length>19000) return response({error:'Check the review details.'},400);
     const problem=reviewProblem(input.evidence);

@@ -2688,6 +2688,27 @@ function reviewProblem(evidence){
   return '';
 }
 
+// Reject incoherent practice answers before either scoring path can reward buzzwords.
+function interviewIssue(answer){
+  const normalized=answer.normalize('NFKC').toLowerCase();
+  const tokens=normalized.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{M}\p{N}]+/gu)||[];
+  const unique=new Set(tokens);
+  const repetitions=tokens.some((w,i)=>w===tokens[i+1]&&w===tokens[i+2]);
+  const english=/^[\x00-\x7F\s’“”–—]+$/.test(answer);
+  const connective=/\b(i|we|he|she|they|team|my|our|this|the|a|was|is|to|for|in|by|with|from|on)\b/.test(normalized);
+  const action=/\b(?:\w{2,}(?:ed|ing)|built|made|ran|took|wrote|led|found|saw|gave|cut|grew|won|kept|chose|used|did|sent|drew|read|can|would|will|use|do|try|test|check|compare|measure|learn|work|design|plan|is|are|was|were|have|had)\b/.test(normalized);
+  if(repetitions||unique.size<6||unique.size<tokens.length*.38||/(.)\1{6,}/u.test(normalized)||
+      english&&(!connective||!action||!/\b(?:a|an|the|to|in|by|with|for|our|my|on|from|that|it|when|and|as)\b/.test(normalized))){
+    return {score:0,strength:'This attempt needs a clearer example.',gap:'A repeated phrase or list of keywords cannot demonstrate your work.',
+      practice:'Try a complete sentence describing something you did, why you did it and what changed.'};
+  }
+  if(/\b\d{3,}(?:\.\d+)?\s*%/.test(normalized)&&!/\b(?:baseline|from\s+\d|out of|compared (?:with|to)|before|previously)\b/.test(normalized)){
+    return {score:25,strength:'You mentioned a measurable result.',gap:'The percentage needs evidence and a starting value.',
+      practice:'Give the before and after figures, describe the measurement or remove the unsupported claim.'};
+  }
+  return null;
+}
+
 // The model transcribes periods as P1 … P12. Only the student’s clock table supplies times.
 const timetableFields={
   day:{type:'string',enum:['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','']},
@@ -5988,6 +6009,8 @@ function localQuestions(brief){
     'Tell me about a time feedback changed your approach to a project. What changed for the team or user?'];
 }
 function localAssessment(answer){
+  const issue=interviewIssue(answer);
+  if(issue)return issue;
   const rules=[
     [/\b(i|my|mine)\b|我/i,'personal ownership','Explain exactly which part you owned.'],
     [/\b(because|chose|instead|trade.off|decided|so that|reason)\b|因为|选择|因此/i,'reasoning','Explain why you chose your approach over one alternative.'],
@@ -6000,6 +6023,7 @@ function localAssessment(answer){
     practice:missing?.[2]||'Practice a shorter version with one decision and one verifiable result.'};
 }
 function nextProbe(answer){
+  if(!/\b(i|my|mine)\b|我/i.test(answer))return 'Which part did you own, and what did someone else contribute?';
   const gap=localAssessment(answer).gap;
   if(gap.includes('ownership'))return 'Which part did you own, and what did someone else contribute?';
   if(gap.includes('reasoning'))return 'Which alternative did you rule out, and why?';
@@ -6070,7 +6094,7 @@ function interviewPage(){
       <button class="inline" data-action="retryPractice">${icon('reset',15)}Try again</button>
       <button class="inline" data-action="practiceTask" data-index="${r.i}">${icon('plus',15)}Plan practice</button></div>`:
       `<form class="stack data-form" id="answer-form">
-      <label>Your answer<textarea id="practice-answer" name="answer" rows="7" required maxlength="4500" placeholder="I worked on…">${esc(r.answer)}</textarea></label>
+      <label>Your answer<textarea id="practice-answer" name="answer" rows="7" required maxlength="4500" placeholder="Describe your decision and its outcome">${esc(r.answer)}</textarea></label>
       <button class="primary">${r.local?'Check my answer':'Get AI feedback'}</button></form>`}</section>`;
 }
 function drawInterview(r){
@@ -6095,11 +6119,12 @@ async function checkAnswer(form){
   if(!r||r.waiting||r.done||r.attempts[r.i])return;
   r.answer=answer;r.waiting='Reviewing your answer…';drawInterview(r);
   let feedback;
-  if(!r.local){
+  const issue=interviewIssue(answer);
+  if(!r.local&&!issue){
     try{feedback=(await askKimi({activity:'feedback',brief:r.brief,question:r.questions[r.i],answer})).data;}
     catch{r.local=true;r.notice='Live feedback unavailable. The rest of this session uses the local checklist.';}
   }
-  r.attempts[r.i]={...(feedback||localAssessment(answer)),mode:feedback?'AI':'Local'};
+  r.attempts[r.i]={...(issue||feedback||localAssessment(answer)),mode:feedback?'AI':'Local'};
   r.waiting='';drawInterview(r);
 }
 function finishInterview(r){

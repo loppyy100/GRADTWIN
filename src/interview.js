@@ -17,6 +17,8 @@ function localQuestions(brief){
     'Tell me about a time feedback changed your approach to a project. What changed for the team or user?'];
 }
 function localAssessment(answer){
+  const issue=interviewIssue(answer);
+  if(issue)return issue;
   const rules=[
     [/\b(i|my|mine)\b|我/i,'personal ownership','Explain exactly which part you owned.'],
     [/\b(because|chose|instead|trade.off|decided|so that|reason)\b|因为|选择|因此/i,'reasoning','Explain why you chose your approach over one alternative.'],
@@ -29,6 +31,7 @@ function localAssessment(answer){
     practice:missing?.[2]||'Practice a shorter version with one decision and one verifiable result.'};
 }
 function nextProbe(answer){
+  if(!/\b(i|my|mine)\b|我/i.test(answer))return 'Which part did you own, and what did someone else contribute?';
   const gap=localAssessment(answer).gap;
   if(gap.includes('ownership'))return 'Which part did you own, and what did someone else contribute?';
   if(gap.includes('reasoning'))return 'Which alternative did you rule out, and why?';
@@ -99,7 +102,7 @@ function interviewPage(){
       <button class="inline" data-action="retryPractice">${icon('reset',15)}Try again</button>
       <button class="inline" data-action="practiceTask" data-index="${r.i}">${icon('plus',15)}Plan practice</button></div>`:
       `<form class="stack data-form" id="answer-form">
-      <label>Your answer<textarea id="practice-answer" name="answer" rows="7" required maxlength="4500" placeholder="I worked on…">${esc(r.answer)}</textarea></label>
+      <label>Your answer<textarea id="practice-answer" name="answer" rows="7" required maxlength="4500" placeholder="Describe your decision and its outcome">${esc(r.answer)}</textarea></label>
       <button class="primary">${r.local?'Check my answer':'Get AI feedback'}</button></form>`}</section>`;
 }
 function drawInterview(r){
@@ -124,11 +127,12 @@ async function checkAnswer(form){
   if(!r||r.waiting||r.done||r.attempts[r.i])return;
   r.answer=answer;r.waiting='Reviewing your answer…';drawInterview(r);
   let feedback;
-  if(!r.local){
+  const issue=interviewIssue(answer);
+  if(!r.local&&!issue){
     try{feedback=(await askKimi({activity:'feedback',brief:r.brief,question:r.questions[r.i],answer})).data;}
     catch{r.local=true;r.notice='Live feedback unavailable. The rest of this session uses the local checklist.';}
   }
-  r.attempts[r.i]={...(feedback||localAssessment(answer)),mode:feedback?'AI':'Local'};
+  r.attempts[r.i]={...(issue||feedback||localAssessment(answer)),mode:feedback?'AI':'Local'};
   r.waiting='';drawInterview(r);
 }
 function finishInterview(r){
