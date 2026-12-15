@@ -73,7 +73,6 @@ function studyAction(action,button){
       const topic=studyTopic||profile.major;
       if(index===2){
         const list=currentDeck()[2];
-        if(!list.length){leaveStudy();deckBuilder(studyTopic);break;}
         const c=currentFlashcard();
         showAnswer=false;
         cardNumber=(cardNumber+1)%list.length;

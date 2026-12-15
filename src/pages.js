@@ -34,6 +34,7 @@ let generation=0,toastTimer,jobDraft=null,comparedJob=null,resumeDraft=null;
 const pinged=new Set();
 
 function resetPages(){
+  generatedSubject=null;
   admissionsState={};
   deskMinute='';
   tourStep=-1;setupTheme='night';
@@ -120,6 +121,7 @@ function dashboard(){
   profile.work??=newWork();
   prepareSources();
   warmSources();
+  prepareSubject();
   if(!editing&&!showAnswer)cardNumber=cardQueue(currentDeck()[2],profile.work.recalls)[0]?.i??0;
   pathOpen=profile.work.showPath??(sampleMode&&!window.matchMedia?.('(max-width:775px)').matches);
   navigate(currentRoute(),true);

@@ -122,7 +122,7 @@ function uiContext(webFetch,location,preview=false,AudioContext){
     setTimeout:fn=>{queueMicrotask(fn);},clearTimeout(){}};
   return runInNewContext(scriptContent(source(preview?'GradTwin-preview.html':'GradTwin.html')).replace(/boot\(\);\s*$/,'')+
     '\n;({boot,events,navigate,room,loadFeed,showMap,tabbyPose,forecast,yearPlan,simulate:()=>scenario,interview:()=>practice,readFile:getMaterial,useFile,submitHomework,mailFiles,gmailMessage,reviewLetter,doc:document,win:window,tickSession,toggleRadio,submitChat,runPanel,searchCampus,sampleWorkspace,importProfile,store:localStorage,pageAction,saveTask,saveResume,rememberForm,profile:()=>profile,persisted:()=>saving,showStep,savePrompt,signIn,finish,storeLocal,unlock,clearProfile,'+
-    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList})',ctx);
+    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList,currentDeck,subjectReady:()=>generatedSubject?.ready})',ctx);
 }
 
 test('Setup, optional guest path, and dashboard render the entered details',async()=>{
@@ -539,21 +539,23 @@ test('Study desk preview starts with a sample and synchronizes the selected day 
   assert.match(ui.body.innerHTML,/task done/);
   assert.equal(ui.store.getItem('gradtwin.profile.v1'),null);
 });
-test('Flashcards flip, wrap around, switch decks and prepare a TOBULUS draft without sending',async()=>{
+test('Offline flashcards flip, wrap around and let students try before revealing the answer',async()=>{
   const ui=await openPreview();
   assert.match(ui.body.innerHTML,/What is overfitting/);
   const section=ui.el('#review-deck');
   click(ui,'cardFlip');
   assert.match(section.innerHTML,/performs poorly on new examples/);
   click(ui,'cardPrev');
-  assert.match(section.innerHTML,/Question · 5 \/ 5/);
+  assert.match(section.innerHTML,/Question · 15 \/ 15/);
   click(ui,'cardNext');
   assert.match(section.innerHTML,/What is overfitting/);
-  ui.events.change({target:{id:'deck-selector',value:'study'}});
-  assert.match(section.innerHTML,/What is active recall/);
+  ui.events.change({target:{id:'deck-selector',value:'cs'}});
+  assert.match(section.innerHTML,/binary search/);
   click(ui,'cardAsk');
-  assert.match(ui.body.innerHTML,/Quiz me on the idea in this flashcard/);
-  assert.match(ui.body.innerHTML,/Question: What is active recall/);
+  assert.match(ui.modal.innerHTML,/binary search/);
+  assert.doesNotMatch(ui.modal.innerHTML,/eliminate the half/);
+  click(ui,'checkPractice');
+  assert.match(section.innerHTML,/eliminate the half/);
   assert.equal(ui.profile().work.messages.length,0);
 });
 test('A user can create, edit and remove personal flashcards without altering course cards',async()=>{
@@ -1898,4 +1900,58 @@ test('Kimi schedule validation requires all seven fields and removes unsupported
   const res=await call([math,incomplete,...['本科生课程表','Footer','Secret course','教师'].map(course=>({...math,course}))]);
   assert.deepEqual((await res.json()).data.classes,[math,{...incomplete,room:'',teacher:''}]);
   for(const bad of [{...math,extra:true},{...math,day:'March'},{...math,end:'28:40'},{...math,room:undefined}])assert.equal((await call([bad])).status,502);
+});
+
+test('Each major gets 15 different subject questions and Quiz me automatically sends only the question',async()=>{
+  const students=[...personas,{...personas[0],major:'Business Administration'},{...personas[1],major:'Civil Engineering'},{...personas[1],major:'Artificial Intelligence'}];
+  const topics=['negative space','binary search','nursing note','contribution margin','dimensional analysis','overfitting'];
+  for(const [i,p] of students.entries()){
+    const requests=[];
+    const ui=uiContext(localFetch(sampleEnv,async(_,init)=>{
+      requests.push(JSON.parse(init.body));return modelReply('Can you illustrate that idea with an example?');
+    }),new URL(local+'/home'));
+    await ui.boot();ui.guestMode();
+    ui.setDraft({...student,...p,work:{...logic.newWork(),tourSeen:true}});
+    await ui.finish();
+    const [key,label,cards]=ui.currentDeck();
+    assert.equal(new Set(cards.map(c=>c[0])).size,15,label);
+    assert.equal(cards.every(c=>c.length===2&&c[0].length<=160&&c[1].length<=500),true);
+    const [q,a]=cards[0];
+    assert.ok(q.toLowerCase().includes(topics[i]),q);
+    assert.doesNotMatch(ui.body.innerHTML,/Study skills/);
+    assert.ok(ui.dailyItems().some(t=>t.title===q));
+    assert.notEqual(key,'mine');
+    click(ui,'cardFlip');click(ui,'cardAsk');
+    await new Promise(resolve=>setImmediate(resolve));
+    const history=ui.profile().work.messages;
+    assert.equal(history.length,2,label);assert.equal(requests.length,1);
+    assert.ok(history[0].content.endsWith(q));assert.match(history[0].content,/Wait for my attempt/);
+    for(const text of [JSON.stringify(requests),JSON.stringify(history),ui.body.innerHTML])assert.ok(!text.includes(a));
+    assert.equal(ui.win.location.pathname,'/twin');
+  }
+});
+test('Unlisted majors get a cached subject deck through the existing model without sharing the student record',async()=>{
+  const requests=[];
+  const cards=Array.from({length:15},(_,i)=>({question:'Poetry question '+i,answer:'Poetry answer '+i}));
+  const transport=localFetch(sampleEnv,async(_,init)=>{
+    requests.push(JSON.parse(init.body));return modelReply(JSON.stringify({cards}));
+  });
+  const make=async(source)=>{
+    const ui=uiContext(transport,new URL(local+'/home'));
+    if(source)ui.store.setItem(source.key,source.value);
+    await ui.boot();ui.guestMode();
+    ui.setDraft({...student,major:'Poetry',work:{...logic.newWork(),tourSeen:true}});
+    await ui.finish();await ui.subjectReady();
+    assert.equal(ui.currentDeck()[2].length,15);
+    assert.equal(ui.currentDeck()[2][0][0],cards[0].question);
+    assert.doesNotMatch(ui.body.innerHTML,/Study skills/);
+    return ui;
+  };
+  const first=await make();
+  const key=runInNewContext(source('src/preload.js')+'; "gradtwin.subject.v1."+sourceHash(JSON.stringify(["poetry","2"]))');
+  const value=first.store.getItem(key);assert.ok(value);
+  await make({key,value});
+  assert.equal(requests.length,1);
+  assert.match(JSON.stringify(requests),/Poetry/);
+  assert.doesNotMatch(JSON.stringify(requests),/Student Example|Example University|Ghana|work\.|grades/);
 });

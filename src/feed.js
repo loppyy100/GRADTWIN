@@ -45,8 +45,8 @@ function personalItems(){
     actions:feedPlan('Review '+focus)+`<button class="inline" data-action="feedPractice" data-topic="${esc(focus)}">Practice</button>`});
   if(alert)items.push({tab:'study',label:'Review next',title:g.subjects[alert.index].name,
     text:gradeReason(g.subjects[alert.index],alert,g),actions:gradeActions(alert.index)});
-  const [key,name,cards]=currentDeck(),index=cardQueue(cards,w.recalls)[0]?.i??0;
-  if(cards.length&&key!=='study')items.push({tab:'study',title:cards[index][0],label:'Daily recall · '+name,
+  const [,name,cards]=reviewChoices()[0],index=cardQueue(cards,w.recalls)[0]?.i??0;
+  if(cards.length)items.push({tab:'study',title:cards[index][0],label:'Daily recall · '+name,
     text:'Try answering from memory before checking the card.',actions:`<button class="inline" data-action="feedRecall" data-index="${index}">Practice card</button>`});
   const challenge=studyChallenge(major);
   items.push({...challenge,tab:'study',label:major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(challenge.title)}">Practice</button>`});
@@ -167,7 +167,7 @@ function feedAction(action,button){
       <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news and school photos</label>
       <p>Tavily and Kimi receive the relevant school, region, major, role and country. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
-    case 'feedRecall':cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
+    case 'feedRecall':deck='';cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
     case 'map':{const item=resultList(kind)[index];if(item)showMap(item,kind);break;}
     default:return false;
   }

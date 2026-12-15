@@ -289,6 +289,7 @@ async function finish() {
     } else await account('PUT',result);
     await wait(editing?350:950);
     const timerSaved=editing&&previousSession!==profile.work.studyLog[0];
+    if(editing&&profile.major!==result.major)resetReview();
     if(timerSaved)for(const key of ['studyDays','studyLog','pin'])result.work[key]=profile.work[key];
     profile=result;
     if(timerSaved)persist();
@@ -390,7 +391,6 @@ document.addEventListener('change',e=>{
   if(e.target.form?.id==='slot-form'&&['hours','duration','deadline'].includes(e.target.name))return showBlocks();
   if(e.target.id==='jump-week')return jumpToWeek(e.target.value);
   if(e.target.id==='schedule-pdf')return chooseTimetable(e.target);
-  if(e.target.id==='deck-source')return loadDeckNote(e.target);
   if(e.target.id==='campus-file')return chooseCampusPhoto(e.target);
   if(e.target.id==='file-filter'){libraryFilter=e.target.value;$('#materials').innerHTML=libraryList();return;}
   if(e.target.id==='grade-term'){gradeTerm=e.target.value;render();}
@@ -420,8 +420,6 @@ document.addEventListener('submit',e=>{
   if(form.id==='probe-form')return assessProbe(form);
   if(form.id==='milestone-form')return saveMilestone(form);
   if(form.id==='road-form')return suggestRoad(new FormData(form).get('brief').trim());
-  if(form.id==='deck-form')return draftDeck(form,e.submitter?.dataset.method==='ai');
-  if(form.id==='deck-save')return saveDeck(form);
   if(form.id==='card-form')return saveCard(form);
   if(form.id==='grade-form')return gradeSave(form);
   if(form.id==='feed-form')return saveFeed(form);
