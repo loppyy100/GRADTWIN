@@ -2171,3 +2171,12 @@ test('An empty planner never implies free time',async()=>{
   ui.profile().work.tasks.push({when:logic.shiftDay(logic.dayKey(),1)+'T14:00',kind:'Class',title:'Studio'});
   assert.match(tip(),/25-minute gap/);
 });
+
+test('Active subject totals are independent of alerts and credits respect per-course bounds',async()=>{
+  const ui=await openPreview();const g=ui.profile().work.grades;
+  g.subjects=[{name:'Painting',term:'Spring',credits:3,final:false,points:4,tests:[]}];
+  ui.navigate('grades');
+  assert.match(ui.body.innerHTML,/Active subjects<\/small><strong>1<\/strong><small>Needs attention · 0/);
+  click(ui,'subjectNew');assert.match(ui.modal.innerHTML,/max="30"[^>]*name="credits"/);
+  g.subjects[0].credits=100;assert.equal(logic.readGrades(g),null);
+});

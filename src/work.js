@@ -267,6 +267,7 @@ function asCalendar(selection){
 }
 
 const gradeScales=[4,4.3,4.5,5,10,20,100];
+const subjectCreditLimit=30;
 function readGrades(data){
   if(!data||!gradeScales.includes(data.scale))return null;
   const {scale,target,threshold,prior,priorCredits,subjects}=data;
@@ -276,7 +277,7 @@ function readGrades(data){
     ||!Array.isArray(subjects)||subjects.length>120)return null;
   const record={scale,target,threshold,prior,priorCredits,subjects:[]};
   for(const c of subjects){
-    if(!c||!label(c.name,90)||!label(c.term,38)||!within(c.credits,100)||
+    if(!c||!label(c.name,90)||!label(c.term,38)||!within(c.credits,subjectCreditLimit)||
       typeof c.final!=='boolean'||(c.points===null?c.final&&c.credits>0:!within(c.points,scale))
       ||!Array.isArray(c.tests)||c.tests.length>24)return null;
     const subject={name:c.name.trim(),term:c.term.trim(),credits:c.credits,points:c.points,final:c.final,tests:[]};

@@ -49,7 +49,7 @@ function gradesPage(){
       <div><small>Confirmed GPA</small><strong>${gradeNumber(s.confirmed)}</strong><small>${Number(s.credits.toFixed(2))} completed credits</small></div>
       <div><small>Estimated GPA</small><strong>${gradeNumber(s.projected)}</strong><small>${s.unrated?Number(s.unrated.toFixed(2))+' ungraded credits excluded':'Includes current estimates'}</small></div>
       <div><small>GPA goal</small><strong>${gradeNumber(g.target)}</strong><small>${g.scale}-point scale</small></div>
-      <div><small>Needs attention</small><strong>${s.alerts.length}</strong><small>Active subjects</small></div>
+      <div><small>Active subjects</small><strong>${g.subjects.filter(c=>!c.final).length}</strong><small>Needs attention · ${s.alerts.length}</small></div>
     </div>
     <p class="grade-advice">${gradeAdvice(g,s)}</p>
     <small>Calculated from the credit hours and points you enter. Check your official transcript for your university’s rules.${guest?' End your guest session before sharing this device.':''}</small>
@@ -93,7 +93,7 @@ function subjectEditor(index=''){
     <label>Subject<input name="name" list="subject-options" placeholder="Choose or type a subject" maxlength="90" value="${esc(c?.name||'')}" required>
     <datalist id="subject-options">${courseNames().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist></label>
     <label>Term<input name="term" maxlength="38" value="${esc(c?.term||gradeTerm||'Year '+profile.year+' · Term 1')}" required></label>
-    <div class="pair">${numberField('credits','Credits',c?.credits??3,100)}${numberField('points','Points / '+g.scale,c?.points,g.scale,false)}</div>
+    <div class="pair">${numberField('credits','Credits',c?.credits??3,subjectCreditLimit)}${numberField('points','Points / '+g.scale,c?.points,g.scale,false)}</div>
     <label>Grade status<select name="status"><option value="current">In progress</option><option value="final" ${c?.final?'selected':''}>Final</option></select></label>
     <p>Use 0 credits for pass/fail subjects excluded from GPA. Blank points are pending. Change the scale under Scale & targets.</p>`,index);
 }
@@ -118,6 +118,8 @@ function gradeSave(form){
     if(g.target>g.scale||g.prior>g.scale||g.subjects.some(c=>c.points>g.scale))return fail('Your target and points must be within the selected scale.');
   }else if(kind==='subject'){
     if(!v.name.trim()||!v.term.trim())return fail('Enter the subject and term.');
+    if(v.name.trim().length<2)return fail('Enter the subject name or course code.');
+    if(!v.credits.trim()||+v.credits<0||+v.credits>subjectCreditLimit)return fail('Enter 0 to '+subjectCreditLimit+' credits for one subject.');
     if(v.status==='final'&&!v.points&&+v.credits>0)return fail('Enter your final points for this subject.');
     if(index===''&&g.subjects.length>=120)return fail('This profile already has 120 subjects.');
     const course={name:v.name.trim(),term:v.term.trim(),credits:+v.credits,points:v.points===''?null:+v.points,final:v.status==='final',tests:g.subjects[index]?.tests||[]};
