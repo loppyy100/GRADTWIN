@@ -103,9 +103,10 @@ function searchCards(kind){
   const state=discoveries[kind];
   const cards=resultList(kind);
   if(!cards.length)return sourceHint(state,kind);
-  return `<div class="row search-status"><h3>Search results</h3>
+  const limit=state.limit||20;
+  return `<div class="row search-status"><h3>${cards.length} ${kind==='groups'?'student groups':'upcoming events'}</h3>
     <small>${sourceStamp(state)} · Check times with the organizer.</small></div>
-    <div class="discovery-grid">${cards.map((item,index)=>`<section class="result-card">
+    <div class="discovery-grid">${cards.slice(0,limit).map((item,index)=>`<section class="result-card">
       <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
       <h3>${esc(item.name)}</h3>
       <div class="result-meta">${icon('clock',16)}<span>${esc(item.time)}</span></div>
@@ -113,7 +114,8 @@ function searchCards(kind){
       <p>${esc(item.description)}</p>${kind==='events'?eventFit(item):''}
       <div class="row"><a target="_blank" rel="noopener noreferrer" class="inline" href="${esc(item.url)}">View source</a>
       ${mapButton(item,kind,index)}<button data-action="planResult" data-kind="${kind}" data-index="${index}" class="inline">${icon('plus',15)}Plan</button></div>
-    </section>`).join('')}</div>`;
+    </section>`).join('')}</div>
+    ${cards.length>limit?`<button class="more-feed" data-action="moreCampus">Show more · ${cards.length-limit} left</button>`:''}`;
 }
 async function searchCampus(kind,topic='',country=profile?.country){
   if(!['groups','events','jobs'].includes(kind)||!profile)return;

@@ -3,16 +3,25 @@ let admissionsState={};
 const applicationSteps=['Entry requirements checked','Documents ready','Funding checked','Submitted'];
 const applicationList=()=>(profile?.work||draft.work)?.applications||[];
 const programResults=()=>admissionsState.cards||[];
+function programLevel(name){
+  if(/scholarship|fellowship|bursary|grant|奖学金/i.test(name))return 'Funding';
+  if(/\b(?:bachelor|undergraduate|b\.?sc|bfa|ba|bnsc)\b|本科/i.test(name))return 'Bachelor';
+  if(/\b(?:master|m\.?sc|mfa|mba|ma)\b|硕士/i.test(name))return 'Master';
+  if(/doctoral|ph\.?d|博士/i.test(name))return 'Doctorate';
+  return 'Program';
+}
 function programCards(){
   const state=admissionsState;
   if(!programResults().length)return sourceHint(state,'admissions');
-  return `<div class="inset"><h3>Program leads</h3><small>${sourceStamp(state)}</small>
+  const limit=state.limit||20;
+  return `<div class="inset"><h3>${programResults().length} programs and awards</h3><small>${sourceStamp(state)}</small>
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
-    ${programResults().map((c,i)=>`<div class="tracker">
+    ${programResults().slice(0,limit).map((c,i)=>`<div class="tracker program-card">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
-      <small>${esc([new URL(c.url).hostname,c.location,c.time==='Time not listed'?'Check dates':c.time].join(' · '))}</small>
+      <small>${esc([programLevel(c.name),new URL(c.url).hostname,'Apply by '+c.time].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
-      <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}</div>`;
+      <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
+    ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:''}</div>`;
 }
 function applicationTracker(){
   const list=applicationList();
@@ -100,7 +109,14 @@ function admissionAction(action,button){
   const index=Number(button.dataset.index),item=applicationList()[index];
   if(action==='beforeCollege')modal('Explore admissions',admissionsPage());
   else if(action==='newProgram')editApplication();
-  else if(action==='saveProgram')editApplication(programResults()[index]);
+  else if(action==='morePrograms'){
+    admissionsState.limit=(admissionsState.limit||20)+20;
+    paintSource('admissions',admissionsState);
+  }
+  else if(action==='saveProgram'){
+    const result=programResults()[index];
+    if(result)editApplication({...result,deadline:listedDate(result.time)});
+  }
   else if(action==='editProgram')editApplication(item,index);
   else if(action==='removeProgram'){applicationList().splice(index,1);persist();closeApplication();}
   else if(action==='planProgram'){

@@ -50,6 +50,12 @@ function listedDate(value){
   const date=typeof value==='string'?value.match(/\b(20\d\d)-(\d\d)-(\d\d)(?=\b|T)/)?.[0]:'';
   return date&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().startsWith(date)?date:'';
 }
+function rejectedVenue(raw){
+  return /(?:conferencealerts?|conferenceindex|internationalconferencealerts?|allconferencealert|conferenceineurope|conferenceworld|conferencefora|conferencealertz|iiter|iser|iserd|iastem|researchfora|waset|academicsera|academicsworld|theiier|conference2go|worldconferencealerts|allconferencealert|conferenceinfo|conferenceon|internationalconference)\./i.test(new URL(raw).hostname);
+}
+function academicSite(url){
+  return /(?:^|\.)(?:edu|gov|ac|gob|gouv|sch)(?:\.[a-z]{2})?$/i.test(new URL(url).hostname);
+}
 function jobBoards(term,country,graduate){
   const q=encodeURIComponent(term+(graduate?' graduate':' internship')),loc=encodeURIComponent(country);
   const localBoard={
@@ -67,4 +73,4 @@ function jobBoards(term,country,graduate){
     ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
   ].filter(Boolean);
 }
-export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards};
+export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite};

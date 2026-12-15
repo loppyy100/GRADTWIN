@@ -24,7 +24,10 @@ function cleanCards(data,kind){
   const today=dayKey(),seen=new Set();
   return data.slice(0,60).filter(c=>{
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
+    if(rejectedVenue(c.url))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
+    if(!date&&['events','admissions','updates','regional'].includes(kind))return false;
+    if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
     if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
     const key=c.name.trim().toLowerCase()+'|'+c.time;
     if(seen.has(key))return false;
@@ -57,11 +60,9 @@ function sourceStamp(state){
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
-  const query=[kind==='admissions'?'university admissions scholarship':kind==='groups'?'student clubs societies':'campus events calendar',
-    state?.school||profile?.school,term,state?.country||profile?.country].filter(Boolean).join(' ');
-  const url='https://www.google.com/search?q='+encodeURIComponent(query);
+  const dirs=campusDirectories(state?.school||profile?.school||'',state?.country||profile?.country||'',term).filter(d=>d.group===kind);
   return `<div class="tracker"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
-    <a class="inline" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Search university sites for ${esc(term||discoveryTypes[kind].label)} ↗</a></div>`;
+    <div class="links">${dirs.map(d=>feedLink(d.url,(d.label==='Resource search'?'Search · ':'')+d.title)).join('')}</div></div>`;
 }
 function prepareSources(){
   if(!profile?.work||editing)return;

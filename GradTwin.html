@@ -2584,6 +2584,12 @@ function listedDate(value){
   const date=typeof value==='string'?value.match(/\b(20\d\d)-(\d\d)-(\d\d)(?=\b|T)/)?.[0]:'';
   return date&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().startsWith(date)?date:'';
 }
+function rejectedVenue(raw){
+  return /(?:conferencealerts?|conferenceindex|internationalconferencealerts?|allconferencealert|conferenceineurope|conferenceworld|conferencefora|conferencealertz|iiter|iser|iserd|iastem|researchfora|waset|academicsera|academicsworld|theiier|conference2go|worldconferencealerts|allconferencealert|conferenceinfo|conferenceon|internationalconference)\./i.test(new URL(raw).hostname);
+}
+function academicSite(url){
+  return /(?:^|\.)(?:edu|gov|ac|gob|gouv|sch)(?:\.[a-z]{2})?$/i.test(new URL(url).hostname);
+}
 function jobBoards(term,country,graduate){
   const q=encodeURIComponent(term+(graduate?' graduate':' internship')),loc=encodeURIComponent(country);
   const localBoard={
@@ -3130,7 +3136,10 @@ function cleanCards(data,kind){
   const today=dayKey(),seen=new Set();
   return data.slice(0,60).filter(c=>{
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
+    if(rejectedVenue(c.url))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
+    if(!date&&['events','admissions','updates','regional'].includes(kind))return false;
+    if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
     if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
     const key=c.name.trim().toLowerCase()+'|'+c.time;
     if(seen.has(key))return false;
@@ -3163,11 +3172,9 @@ function sourceStamp(state){
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
-  const query=[kind==='admissions'?'university admissions scholarship':kind==='groups'?'student clubs societies':'campus events calendar',
-    state?.school||profile?.school,term,state?.country||profile?.country].filter(Boolean).join(' ');
-  const url='https://www.google.com/search?q='+encodeURIComponent(query);
+  const dirs=campusDirectories(state?.school||profile?.school||'',state?.country||profile?.country||'',term).filter(d=>d.group===kind);
   return `<div class="tracker"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
-    <a class="inline" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Search university sites for ${esc(term||discoveryTypes[kind].label)} ↗</a></div>`;
+    <div class="links">${dirs.map(d=>feedLink(d.url,(d.label==='Resource search'?'Search · ':'')+d.title)).join('')}</div></div>`;
 }
 function prepareSources(){
   if(!profile?.work||editing)return;
@@ -3362,9 +3369,10 @@ function searchCards(kind){
   const state=discoveries[kind];
   const cards=resultList(kind);
   if(!cards.length)return sourceHint(state,kind);
-  return `<div class="row search-status"><h3>Search results</h3>
+  const limit=state.limit||20;
+  return `<div class="row search-status"><h3>${cards.length} ${kind==='groups'?'student groups':'upcoming events'}</h3>
     <small>${sourceStamp(state)} · Check times with the organizer.</small></div>
-    <div class="discovery-grid">${cards.map((item,index)=>`<section class="result-card">
+    <div class="discovery-grid">${cards.slice(0,limit).map((item,index)=>`<section class="result-card">
       <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
       <h3>${esc(item.name)}</h3>
       <div class="result-meta">${icon('clock',16)}<span>${esc(item.time)}</span></div>
@@ -3372,7 +3380,8 @@ function searchCards(kind){
       <p>${esc(item.description)}</p>${kind==='events'?eventFit(item):''}
       <div class="row"><a target="_blank" rel="noopener noreferrer" class="inline" href="${esc(item.url)}">View source</a>
       ${mapButton(item,kind,index)}<button data-action="planResult" data-kind="${kind}" data-index="${index}" class="inline">${icon('plus',15)}Plan</button></div>
-    </section>`).join('')}</div>`;
+    </section>`).join('')}</div>
+    ${cards.length>limit?`<button class="more-feed" data-action="moreCampus">Show more · ${cards.length-limit} left</button>`:''}`;
 }
 async function searchCampus(kind,topic='',country=profile?.country){
   if(!['groups','events','jobs'].includes(kind)||!profile)return;
@@ -4202,16 +4211,25 @@ let admissionsState={};
 const applicationSteps=['Entry requirements checked','Documents ready','Funding checked','Submitted'];
 const applicationList=()=>(profile?.work||draft.work)?.applications||[];
 const programResults=()=>admissionsState.cards||[];
+function programLevel(name){
+  if(/scholarship|fellowship|bursary|grant|奖学金/i.test(name))return 'Funding';
+  if(/\b(?:bachelor|undergraduate|b\.?sc|bfa|ba|bnsc)\b|本科/i.test(name))return 'Bachelor';
+  if(/\b(?:master|m\.?sc|mfa|mba|ma)\b|硕士/i.test(name))return 'Master';
+  if(/doctoral|ph\.?d|博士/i.test(name))return 'Doctorate';
+  return 'Program';
+}
 function programCards(){
   const state=admissionsState;
   if(!programResults().length)return sourceHint(state,'admissions');
-  return `<div class="inset"><h3>Program leads</h3><small>${sourceStamp(state)}</small>
+  const limit=state.limit||20;
+  return `<div class="inset"><h3>${programResults().length} programs and awards</h3><small>${sourceStamp(state)}</small>
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
-    ${programResults().map((c,i)=>`<div class="tracker">
+    ${programResults().slice(0,limit).map((c,i)=>`<div class="tracker program-card">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
-      <small>${esc([new URL(c.url).hostname,c.location,c.time==='Time not listed'?'Check dates':c.time].join(' · '))}</small>
+      <small>${esc([programLevel(c.name),new URL(c.url).hostname,'Apply by '+c.time].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
-      <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}</div>`;
+      <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
+    ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:''}</div>`;
 }
 function applicationTracker(){
   const list=applicationList();
@@ -4299,7 +4317,14 @@ function admissionAction(action,button){
   const index=Number(button.dataset.index),item=applicationList()[index];
   if(action==='beforeCollege')modal('Explore admissions',admissionsPage());
   else if(action==='newProgram')editApplication();
-  else if(action==='saveProgram')editApplication(programResults()[index]);
+  else if(action==='morePrograms'){
+    admissionsState.limit=(admissionsState.limit||20)+20;
+    paintSource('admissions',admissionsState);
+  }
+  else if(action==='saveProgram'){
+    const result=programResults()[index];
+    if(result)editApplication({...result,deadline:listedDate(result.time)});
+  }
   else if(action==='editProgram')editApplication(item,index);
   else if(action==='removeProgram'){applicationList().splice(index,1);persist();closeApplication();}
   else if(action==='planProgram'){
@@ -6587,6 +6612,10 @@ function pageAction(action,button){
     case 'sample':sampleWorkspace();break;
     case 'foldPath':foldPath(button);break;
     case 'search':campusMode=button.dataset.kind;render();break;
+    case 'moreCampus':{
+      const state=discoveries[campusMode];
+      state.limit=(state.limit||20)+20;paintSource(campusMode,state);break;
+    }
     case 'fieldSearch':searchCampus(campusMode,profile.major);break;
     case 'planResult':planResult(button.dataset.kind,index);break;
     case 'menu':modal('Menu',`<nav class="page-menu" aria-label="More pages">${navItem('twin')}${groupedLinks(true)}</nav>`);break;

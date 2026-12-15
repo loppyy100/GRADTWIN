@@ -357,10 +357,10 @@ const postSearch=async(env,input,transport)=>{
   return res.json();
 };
 const tavilyExample=()=>Response.json({results:[
-  {url:'https://campus.example/events',title:'Student meetings',content:'Campus AI workshop Fridays at 3pm in the library.'},
+  {url:'https://campus.example/events',title:'Student meetings',content:'Campus AI workshop Fridays at 3pm in the library. Apply by '+logic.shiftDay(logic.dayKey(),3)+'.'},
   {url:'',title:'No reference',content:'Skip.'}
 ]});
-const cardExample={name:'AI Workshop',description:'Learn together.',time:'Fridays at 3 pm',location:'Library',sourceId:1};
+const cardExample={name:'AI Workshop',description:'Learn together.',time:logic.shiftDay(logic.dayKey(),3),location:'Library',sourceId:1};
 test('Tavily precedes Kimi and the model cannot choose a different source link',async()=>{
   for(const kind of ['events','groups','jobs','admissions']){
     const requests=[];
@@ -370,7 +370,7 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
       const name=kind==='jobs'?'Campus · AI Workshop':cardExample.name;
       return modelReply(JSON.stringify({cards:[{...cardExample,name,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
     });
-    assert.equal(requests.length,kind==='jobs'?6:2);
+    assert.equal(requests.length,6);
     assert.equal(requests[0].url,'https://api.tavily.com/search');
     assert.match(requests[0].body.query,/China AI/);
     if(kind!=='jobs')assert.match(requests[0].body.query,/Harbin/);
@@ -379,7 +379,7 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
     assert.equal(payload.mode,'live');
     assert.equal(payload.cards.length,1);
     assert.equal(payload.cards[0].url,'https://campus.example/events');
-    assert.equal(payload.cards[0].time,kind==='jobs'?'Check deadline':'Fridays at 3 pm');
+    assert.equal(payload.cards[0].time,cardExample.time);
   }
 });
 
@@ -417,7 +417,7 @@ test('Judge mode runs without a personal profile or key and displays a loading s
   assert.match(ui.body.innerHTML,/Searching for student groups/);
   await pending;
   const html=ui.el('#search-results').innerHTML;
-  for(const term of ['AI Workshop','Learn together','Fridays at 3 pm','Library','https://campus.example/events'])assert.ok(html.includes(term),term);
+  for(const term of ['AI Workshop','Learn together',cardExample.time,'Library','https://campus.example/events'])assert.ok(html.includes(term),term);
   assert.equal(ui.store.getItem('gradtwin.profile.v1'),null);
   const file=uiContext(undefined,new URL('file:///demo/GradTwin.html'));
   await file.boot();file.sampleWorkspace();await file.searchCampus('events','');
@@ -803,12 +803,12 @@ test('Daily searches reject stale, invalid and undated listings, share the day c
     const body=JSON.parse(init.body);
     if(url.includes('tavily')){
       queries.push(body);
-      return tavilyExample();
+      return Response.json({results:[{url:'https://campus.example/news',title:'Student meetings',content:'Workshop today '+day+' 18:00. Announced '+logic.shiftDay(day,-2)}]});
     }
     return modelReply(JSON.stringify({cards:[
       {...cardExample,name:'Yesterday',time:logic.shiftDay(day,-1)},
       {...cardExample,name:'Wrong date',time:'2050-02-31'},
-      {...cardExample,name:'Undated'},{...cardExample,name:'Old story',time:logic.shiftDay(day,-31),type:'news'},
+      {...cardExample,name:'Undated',time:''},{...cardExample,name:'Old story',time:logic.shiftDay(day,-31),type:'news'},
       {...cardExample,name:'Today',time:day+' 18:00'},
       {...cardExample,name:'Announced',time:logic.shiftDay(day,-2),type:'news'}
     ]}));
@@ -830,7 +830,7 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
     if(path!=='/api/discover')return Response.json({configured:false});
     const input=JSON.parse(init.body);calls.push(input);
     if(input.kind==='regional')throw new Error('Offline');
-    return Response.json({mode:'live',cards:[{...cardExample,time:logic.dayKey()+' 16:10',type:'event',url:'https://school.example/workshop'}]});
+    return Response.json({mode:'live',cards:[{...cardExample,time:logic.shiftDay(logic.dayKey(),1)+' 16:10',type:'event',url:'https://school.example/workshop'}]});
   },new URL(local+'/home'));
   await ui.boot();
   ui.doc.visibilityState='visible';
@@ -1387,7 +1387,8 @@ test('Admission comparison isolates the supplied brief and rejects incomplete mo
   assert.match(features.localChecklist('Transcript and references','Transcript attached'),/Only in the criteria · Reference/);
   const ui=await openPreview();
   ui.navigate('admissions');
-  assert.doesNotMatch(ui.body.innerHTML,/studyathit\.hit\.edu\.cn/);
+  assert.match(ui.body.innerHTML,/studyathit\.hit\.edu\.cn/);
+  assert.doesNotMatch(ui.body.innerHTML,/class="tracker program-card"|data-action="saveProgram"/);
   click(ui,'newProgram');
   assert.match(ui.modal.innerHTML,/id="application-form"/);
 });
@@ -1793,5 +1794,48 @@ test('Home gives each student actionable items immediately and publishes one sta
     const custom=ui.searchCampus('jobs','Architect','Canada');
     release.at(-1)();await custom;
     assert.equal(ui.dailyItems().map(c=>c.title).join('|'),before);
+  }
+});
+
+test('School searches prefer official sources, reject stale or invented dates and keep 20 actionable results',async()=>{
+  for(const p of personas){
+    const bank={};
+    for(const kind of ['events','groups','admissions']){
+      let calls=0;
+      const topic=p.major,day=logic.dayKey();
+      const title=kind==='admissions'?'Bachelor of '+topic:kind==='groups'?topic+' club':topic+' workshop';
+      const entry=i=>{
+        const date=logic.shiftDay(day,i===2?-1:i+1);
+        return {title:title+' '+i,content:'For students at '+p.school+'. '+(kind==='admissions'?'Apply by ':'Starts ')+date,
+          url:'https://'+(i===0?'conferencealerts.com':i===1?'partners.example':'college.edu')+'/'+kind+'/'+i};
+      };
+      const input={kind,topic,school:p.school,country:p.country,day,refresh:true};
+      bank[kind]=await postSearch(searchEnv,input,async(url,init)=>{
+        const body=JSON.parse(init.body);
+        if(url.includes('tavily')){
+          const start=calls++*6;
+          return Response.json({results:Array.from({length:9},(_,i)=>entry(start+i))});
+        }
+        const data=JSON.parse(body.messages.at(-1).content);
+        return modelReply(JSON.stringify({cards:data.sources.map(s=>{
+          const i=Number(s.title.split(' ').at(-1));
+          return {sourceId:s.sourceId,name:s.title,description:'Study at '+p.school,location:p.country,
+            time:i===4?'2099-11-29':s.text.slice(-10)};
+        })}));
+      });
+      assert.ok(calls>=3);
+      const cards=bank[kind].cards;
+      assert.ok(cards.length>=20,kind+' '+p.major);
+      assert.equal(cards.length,new Set(cards.map(c=>c.name)).size);
+      assert.equal(new URL(cards[0].url).hostname,'college.edu');
+      assert.ok(cards.every(c=>!c.url.includes('conferencealerts.com')&&c.time>=day&&c.time!=='2099-11-29'));
+    }
+    const ui=await studentDesk(p,q=>Response.json(bank[q.kind]||{mode:'unavailable'}));
+    await ui.sourceState().pending;
+    ui.navigate('campus');assert.equal((ui.body.innerHTML.match(/class="result-card"/g)||[]).length,20);
+    click(ui,'search',{kind:'groups'});assert.equal((ui.body.innerHTML.match(/class="result-card"/g)||[]).length,20);
+    ui.navigate('admissions');assert.equal((ui.body.innerHTML.match(/class="tracker program-card"/g)||[]).length,20);
+    click(ui,'saveProgram',{index:'0'});
+    assert.ok(ui.modal.innerHTML.includes('value="'+bank.admissions.cards[0].time+'"'));
   }
 });

@@ -664,6 +664,10 @@ function pageAction(action,button){
     case 'sample':sampleWorkspace();break;
     case 'foldPath':foldPath(button);break;
     case 'search':campusMode=button.dataset.kind;render();break;
+    case 'moreCampus':{
+      const state=discoveries[campusMode];
+      state.limit=(state.limit||20)+20;paintSource(campusMode,state);break;
+    }
     case 'fieldSearch':searchCampus(campusMode,profile.major);break;
     case 'planResult':planResult(button.dataset.kind,index);break;
     case 'menu':modal('Menu',`<nav class="page-menu" aria-label="More pages">${navItem('twin')}${groupedLinks(true)}</nav>`);break;
