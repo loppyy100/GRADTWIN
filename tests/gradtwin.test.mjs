@@ -2163,3 +2163,11 @@ test('Assessment substitution stops before any outline while tutoring stays avai
   assert.doesNotMatch(await send('Prepare the exact response.'),/outline|1\./);
   assert.equal(await send('Help me study for my exam. Quiz me on probability.'),'Try a new example.');
 });
+
+test('An empty planner never implies free time',async()=>{
+  const ui=await studentDesk(personas[0],()=>Response.json({mode:'unavailable'}));
+  const tip=()=>ui.dailyItems().find(c=>c.label.includes('TOBULUS tip')).text;
+  assert.doesNotMatch(tip(),/25|free|gap|week looks full/);
+  ui.profile().work.tasks.push({when:logic.shiftDay(logic.dayKey(),1)+'T14:00',kind:'Class',title:'Studio'});
+  assert.match(tip(),/25-minute gap/);
+});

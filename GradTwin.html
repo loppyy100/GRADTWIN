@@ -5570,9 +5570,10 @@ function personalItems(){
     text:applicationSteps.find((_,i)=>!(a.checks&(1<<i)))||'Review your application',
     actions:feedLink(a.url,'Apply')+`<button class="inline" data-action="planProgram" data-index="${a.index}">Plan</button>`});
   const {topic,alert}=priorities(),focus=topic||due[0]?.course||due[0]?.title||major;
-  const slot=openBlocks(w.tasks,{count:1})[0];
+  const scheduled=w.tasks.some(t=>!t.done&&t.when>=now&&t.when<end);
+  const slot=scheduled&&openBlocks(w.tasks,{count:1})[0];
   items.push({tab:'study',label:'TOBULUS tip · Planner',title:'Review '+focus,
-    text:slot?'Your planner has 25 minutes free '+(slot.date===today?'today':dateLabel(slot.date))+' at '+slot.time+'. '+(alert?'Retry one question you missed and log the result.':'Recall three points without opening your notes.'):'Your week looks full. Try a five-minute recall session between commitments.',
+    text:!scheduled?'Add your classes and commitments before choosing a time to review '+focus+'.':slot?'Your planner has a 25-minute gap '+(slot.date===today?'today':dateLabel(slot.date))+' at '+slot.time+'. '+(alert?'Retry one question you missed and log the result.':'Recall three points without opening your notes.'):'Your week looks full. Try a five-minute recall session between commitments.',
     actions:feedPlan('Review '+focus)+`<button class="inline" data-action="feedPractice" data-topic="${esc(focus)}">Practice</button>`});
   if(alert)items.push({tab:'study',label:'Review next',title:g.subjects[alert.index].name,
     text:gradeReason(g.subjects[alert.index],alert,g),actions:gradeActions(alert.index)});
