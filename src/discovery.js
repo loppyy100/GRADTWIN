@@ -37,6 +37,13 @@ function relatedRoles(term,major=''){
   const topic=(term||major).trim();
   return [...new Set([topic,...(field?.[1]||['intern','assistant','graduate trainee','research assistant','coordinator','entry level'].map(s=>topic+' '+s))])].filter(Boolean);
 }
+function roleTitle(title){
+  return /\b(?:intern(?:ship)?|assistant|associate|trainee|graduate|junior|engineer|developer|designer|nurse|nursing officer|clinical placement|health worker|caregiver|nurse aide|healthcare aide|volunteer|artist|illustrator|animator|curator|photographer|analyst|programmer|scientist|coordinator|accountant|technician|specialist|researcher|consultant|officer|teacher|tutor|writer|editor|architect|pharmacist|apprentice|fellow|traineeship|placement)\b|实习|工程师|校招|设计师/i.test(title);
+}
+function jobPage(url,title){
+  return !/(?:^|\.)(?:tiktok|instagram|facebook|youtube|pinterest|reddit|quora|x|twitter|scribd)\./i.test(new URL(url).hostname)&&
+    !/\b(?:cvs?|resumes?|résumés?|cover letters?|sample answers?|templates?|career guides?|job descriptions? examples?|how to|tips for|courses?|salary|salaries|interview questions|certificate|job alerts?|job boards?|vacancies in|jobs in|list of|top \d+)\b/i.test(title);
+}
 function sourceURLKey(url){
   const parsed=new URL(url);
   parsed.hash='';
@@ -91,4 +98,4 @@ function jobBoards(term,country,graduate){
     ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
   ].filter(Boolean);
 }
-export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource};
+export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage};

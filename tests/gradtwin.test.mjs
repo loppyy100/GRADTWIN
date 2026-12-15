@@ -373,7 +373,7 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
       const name=kind==='jobs'?'Campus · AI intern':cardExample.name;
       return modelReply(JSON.stringify({cards:[{...cardExample,name,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
     });
-    assert.equal(requests.length,6);
+    assert.equal(requests.length,kind==='jobs'?9:6);
     assert.equal(requests[0].url,'https://api.tavily.com/search');
     assert.match(requests[0].body.query,/China AI/);
     if(kind!=='jobs')assert.match(requests[0].body.query,/Harbin/);
@@ -1729,7 +1729,7 @@ test('Career searches broaden, deduplicate, rank, date-filter and paginate real 
       }
       return modelReply('{"cards":[{"sourceId":1,"name":"Unrelated · Artist","description":"Unsubstantiated"}]}');
     });
-    assert.equal(new Set(queries).size,5);
+    assert.equal(new Set(queries).size,8);
     if(p.role==='Artist')assert.match(queries.join(' '),/gallery assistant/);
     if(p.role==='Nurse')assert.match(queries.join(' '),/clinical placement/);
     assert.ok(result.cards.length>=20,p.role);
@@ -1746,6 +1746,8 @@ test('Career searches broaden, deduplicate, rank, date-filter and paginate real 
     ui.navigate('career');
     assert.equal((ui.body.innerHTML.match(/class="listing"/g)||[]).length,20);
     click(ui,'moreJobs');
+    assert.equal((ui.el('#search-results').innerHTML.match(/class="listing"/g)||[]).length,Math.min(40,result.cards.length));
+    if(result.cards.length>40)click(ui,'moreJobs');
     assert.equal((ui.el('#search-results').innerHTML.match(/class="listing"/g)||[]).length,result.cards.length);
     await ui.searchCampus('jobs','Curator','Canada');
     await ui.searchCampus('jobs','Curator','Canada');
@@ -1998,7 +2000,7 @@ test('Role variants reach the evidence window even after full first batches, wit
     if(calls===2)results.unshift({title:'Senior Software developer at Sample',content:'Apply online',url:'https://example.cn/advanced'});
     return Response.json({results});
   });
-  assert.equal(calls,5);
+  assert.equal(calls,8);
   assert.ok(summary.sources.some(s=>s.title.includes('软件开发')));
   assert.deepEqual(result.cards.map(c=>c.name),['示例公司 · 软件开发实习生']);
 });
@@ -2073,4 +2075,17 @@ test('Nonsense cannot score on either the interview model or local checklist',as
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({activity:'feedback',brief:'Example',question:'Which result?',answer:text})});
     assert.equal((await res.json()).data.score,score);
   }
+});
+
+test('Thin nursing searches broaden to nearby jobs while discarding social media, CVs and directories',async()=>{
+  let searches=0;
+  const result=await postSearch(searchEnv,{kind:'jobs',topic:'Nurse',major:'Nursing',country:'Nigeria',refresh:true},async(url,init)=>{
+    if(!url.includes('tavily'))return modelReply('{"cards":[]}');
+    searches++;
+    const titles=['Nurse CV sample at Clinic','Nurse at Hospital','Top 10 nurse jobs in Lagos','Journal of Nursing','Which nurse salary is best?'];
+    if(searches>=6)titles.push(...Array.from({length:8},(_,i)=>'Clinic '+searches+'A'+i+' hiring Healthcare assistant'));
+    return Response.json({results:titles.map((title,i)=>({title,content:'Vacancy, apply in Lagos, Nigeria.',url:(i===1?'https://www.tiktok.com/':'https://work.example/')+searches+'/'+i}))});
+  });
+  assert.ok(searches>=6);assert.equal(result.cards.length,24);
+  assert.ok(result.cards.every(c=>c.name.includes('Healthcare assistant')));
 });

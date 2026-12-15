@@ -1,4 +1,4 @@
-import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource} from '../src/discovery.js';
+import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage} from '../src/discovery.js';
 import {response,settings} from './kimi.mjs';
 
 const searchCache=new Map();
@@ -32,7 +32,11 @@ function jobVariants(q){
     area==='China'?q.topic+' '+q.major+' 中国 '+(q.graduate?'校招 应届生':'实习 招聘')+' 招聘岗位 '+
       (/comput|developer|programming|software|\bcs\b/i.test(q.topic+' '+q.major)?'软件开发 前端 后端 算法':''):
       area+' '+q.topic+' '+(q.graduate?'junior trainee':'assistant intern')+' application deadline employer',
-    '('+related(1,4)+') remote worldwide '+area+' '+stage+' apply'
+    '('+related(1,4)+') remote worldwide '+area+' '+stage+' apply',
+    area+' ('+(related(7,11)||related(2,5))+') vacancies responsibilities apply '+(Number(q.today.slice(0,4))+(Number(q.today.slice(5,7))>9?1:0)),
+    (area==='Nigeria'?'(site:jobberman.com OR site:myjobmag.com OR site:hotnigerianjobs.com) ':
+      area==='Bahamas'?'(Nassau OR Freeport) ':area==='China'?'(Shanghai OR Beijing OR Shenzhen) ':'')+area+' '+q.topic+' '+stage+' job requirements',
+    area+' ('+related(2,5)+') careers open positions apply -tiktok -template -samples -salary'
   ];
 }
 function admissionDate(page,name,today){
@@ -133,6 +137,7 @@ function directAcademic(page,q){
 }
 function jobEvidence(page,q){
   const text=page.title+' '+page.text;
+  if(!jobPage(page.url,page.title)||!roleTitle(page.title))return false;
   if(expiredSource(text,'jobs',q.today))return false;
   if(/\b(?:workshops?|webinars?|job fairs?|career fairs?|salary survey|interview questions|training courses?)\b/i.test(page.title)&&
     !/\b(?:vacancy|open position|recruiting|hiring)\b/i.test(page.title))return false;
@@ -162,13 +167,14 @@ function supportedTitle(label,evidence){
 }
 // A direct, single-position title is still useful if the summarizer is unavailable.
 function directPosition(page){
-  const match=page.title.match(/^(.{3,76}?)\s+(?:at|@|[-–—|])\s+([^|]{2,64})/i)||
+  const hiring=page.title.match(/^(.{2,64}?)\s+(?:is )?hiring\s+([^|]{3,76})/i);
+  const match=hiring?[null,hiring[2],hiring[1]]:page.title.match(/^(.{3,76}?)\s+(?:at|@|[-–—|])\s+([^|]{2,64})/i)||
     page.title.match(/^([^|_]{2,60}(?:实习生|工程师|开发岗))\s*[-_|]\s*([^|_]{2,64})/);
-  if(!match||!/\b(?:intern(?:ship)?|assistant|trainee|graduate|junior|engineer|developer|designer|nurse|artist|analyst|coordinator)\b|实习|工程师|校招/i.test(match[1]))return;
-  const employer=match[2].trim();
+  if(!match||!roleTitle(match[1])&&!roleTitle(match[2]))return;
+  const [role,employer]=roleTitle(match[1])?[match[1],match[2].trim()]:[match[2],match[1].trim()];
   if(/\b(linkedin|indeed|jobberman|glassdoor|jobs?|careers?|vacancies)\b/i.test(employer))return;
   if(!/\b(apply|applications?|hiring|vacancy|responsibilities|requirements|qualifications)\b|岗位职责|职位要求|立即投递|招聘要求/i.test(page.text))return;
-  return {sourceId:page.sourceId,name:employer+' · '+match[1],description:page.text.slice(0,190)};
+  return {sourceId:page.sourceId,name:employer+' · '+role,description:page.text.slice(0,190)};
 }
 function assembleCards(entries,sources,q){
   const jobs=q.kind==='jobs',daily=['updates','regional'].includes(q.kind);
@@ -187,7 +193,7 @@ function assembleCards(entries,sources,q){
     if(jobs){
       const [employer,role]=name.split(/\s+·\s+/);
       const evidence=sourceTitleKey(page.title+' '+page.text+' '+new URL(page.url).hostname);
-      if(!role||!supportedTitle(employer,evidence)||!supportedTitle(role,evidence))continue;
+      if(!role||!roleTitle(role)||!supportedTitle(employer,evidence)||!supportedTitle(role,evidence))continue;
       if(/\b(workshops?|webinars?|job fairs?|career fairs?|scholarships?)\b/i.test(role))continue;
       if(/\b(senior|director|principal|head of|lead engineer|staff engineer)\b|高级工程师|资深|总监/i.test(role))continue;
       const dates=extractSourceDates(page.title+' '+page.text);
