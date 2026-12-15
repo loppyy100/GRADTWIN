@@ -377,7 +377,7 @@ document.addEventListener('input',e=>{
   }
   if(el.form?.id==='schedule-form'&&(el.dataset.column||['term-start','skip-weeks'].includes(el.id)))return countSchedule(el);
   if(el.dataset?.guess!==undefined)return tryPoints(el);
-  if(el.id==='file-search'){libraryQuery=el.value;$('#materials').innerHTML=libraryList();return;}
+  if(el.id==='file-search'){libraryQuery=el.value;refreshLibrary();return;}
   if(el.id==='music-level'||el.id==='rain-level')return changeLevel(el.id.split('-')[0],el.value);
   if(el.id==='mode-text')studyDraft=el.value;
   if(el.id==='study-topic')studyTopic=el.value;
@@ -394,7 +394,7 @@ document.addEventListener('change',e=>{
   if(e.target.id==='jump-week')return jumpToWeek(e.target.value);
   if(e.target.id==='schedule-pdf')return chooseTimetable(e.target);
   if(e.target.id==='campus-file')return chooseCampusPhoto(e.target);
-  if(e.target.id==='file-filter'){libraryFilter=e.target.value;$('#materials').innerHTML=libraryList();return;}
+  if(e.target.id==='file-filter'){libraryFilter=e.target.value;refreshLibrary();return;}
   if(e.target.id==='grade-term'){gradeTerm=e.target.value;render();}
   if (e.target.id==='deck-selector') {
     deck=e.target.value;cardNumber=cardQueue(currentDeck()[2],profile.work.recalls)[0]?.i??0;showAnswer=false;updateReview('#deck-selector');
@@ -415,7 +415,7 @@ document.addEventListener('submit',e=>{
   if(form.id==='slot-form')return saveBlock(form);
   if(form.id==='schedule-form')return saveSchedule();
   if(form.id==='file-form')return saveMaterials(form);
-  if(form.id==='excerpt-form')return studyExcerpt(new FormData(form).get('excerpt'));
+  if(form.id==='excerpt-form')return studyExcerpt(new FormData(form).get('excerpt'),profile.work.materials.find(m=>m.id===form.dataset.id));
   if(form.id==='mail-form')return reviewLetter(form,e.submitter?.dataset.manual==='yes');
   if(form.id==='interview-form')return startInterview(form);
   if(form.id==='answer-form')return checkAnswer(form);

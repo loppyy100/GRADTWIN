@@ -2184,3 +2184,16 @@ test('Active subject totals are independent of alerts and credits respect per-co
   click(ui,'subjectNew');assert.match(ui.modal.innerHTML,/max="30"[^>]*name="credits"/);
   g.subjects[0].credits=100;assert.equal(logic.readGrades(g),null);
 });
+
+test('Library shows actual bytes, filters counts, clears empty searches and studies the chosen title',async()=>{
+  const ui=await openPreview();ui.navigate('library');click(ui,'fileNote');
+  await submitPanel(ui,'file-form',{course:'Art',title:'Value studies',note:'x'},{note:'true'});
+  ui.events.change({target:{id:'file-filter',value:'Art'}});
+  assert.match(ui.el('#file-count').textContent,/1 file · 1 byte/);
+  assert.doesNotMatch(ui.el('#materials').innerHTML,/Overfitting/);
+  ui.events.input({target:{id:'file-search',value:'No such title'}});
+  assert.match(ui.el('#materials').innerHTML,/No matching materials/);
+  click(ui,'fileReset');assert.match(ui.body.innerHTML,/Overfitting/);
+  await ui.useFile(ui.profile().work.materials[0],'fileStudy');
+  assert.match(ui.el('#mode-text').value,/Art · Value studies/);
+});

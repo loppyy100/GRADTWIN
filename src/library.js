@@ -56,10 +56,24 @@ async function getMaterial(m){
   if(file.size!==m.size)throw new Error('Incomplete file');
   return file;
 }
-function fileSize(n){return n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';}
+function fileSize(n){return n<1024?n+(n===1?' byte':' bytes'):n<1048576?Number((n/1024).toFixed(1))+' KB':(n/1048576).toFixed(1)+' MB';}
+function libraryMatches(){
+  const fold=s=>s.trim().replace(/\s+/g,' ').toLowerCase();
+  return profile.work.materials.filter(m=>(!libraryFilter||fold(m.course)===fold(libraryFilter))&&fold(m.name+' '+m.course).includes(fold(libraryQuery)));
+}
+function refreshLibrary(){
+  $('#materials').innerHTML=libraryList();
+  $('#file-count').textContent=libraryCount();
+}
+function libraryCount(){
+  const list=libraryMatches(),n=list.length;
+  return n+(n===1?' file':' files')+' · '+fileSize(list.reduce((sum,m)=>sum+m.size,0));
+}
 function libraryList(){
-  const list=profile.work.materials.filter(m=>(!libraryFilter||m.course===libraryFilter)&&(m.name+' '+m.course).toLowerCase().includes(libraryQuery.toLowerCase()));
-  if(!list.length)return `<section class="card empty"><h3>${profile.work.materials.length?'No matching materials':'Your shelf is ready'}</h3><p>${profile.work.materials.length?'Try another course or filename.':'Upload a lecture PDF, slides or an assignment. You can also write a note here.'}</p></section>`;
+  const list=libraryMatches();
+  if(!list.length)return profile.work.materials.length||libraryFilter||libraryQuery.trim()?
+    '<section class="card empty" role="status"><h3>No matching materials</h3><p>Try another course or filename.</p><button class="inline" data-action="fileReset">Clear filters</button></section>':
+    '<section class="card empty"><h3>Your shelf is ready</h3><p>Upload a lecture PDF, slides or an assignment. You can also write a note here.</p></section>';
   return `<div class="file-grid">${list.map(m=>`<article class="card material ${picked.has(m.id)?'picked':''}">
     <div class="row"><span class="file-stamp">${icon('paper',18)} ${m.type.toUpperCase()}</span>
       <button class="inline" data-action="filePick" data-id="${m.id}" aria-pressed="${picked.has(m.id)}">${picked.has(m.id)?icon('check',16)+'Selected':icon('plus',16)+'Attach'}</button></div>
@@ -75,13 +89,13 @@ function libraryPage(){
   const courses=[...new Set(files.map(m=>m.course))].sort();
   if(!courses.includes(libraryFilter))libraryFilter='';
   return `<section class="card journey-intro">
-    <div class="row"><div><small>${files.length} FILES · ${fileSize(files.reduce((n,m)=>n+m.size,0))}</small><h2>Course materials</h2></div>
+    <div class="row"><div><small id="file-count" aria-live="polite">${libraryCount()}</small><h2>Course materials</h2></div>
       <div class="grade-tools"><button class="inline" data-action="fileNote">${icon('edit',17)}New note</button>
       <button class="primary compact" data-action="fileNew">${icon('plus',17)}Upload files</button></div></div>
     <p>${guest?guestId&&window.indexedDB?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
     <div class="library-tools data-form"><input id="file-search" type="search" placeholder="Find a reading or assignment" aria-label="Search materials" value="${esc(libraryQuery)}">
-    <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+    <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option value="${esc(c)}" ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   </section>
   <div class="row hand-in"><div><h2>Submit homework</h2><small>Use Attach on each file, then review the email.</small></div>
     <button class="secondary compact" id="mail-open" data-action="mailOpen">${icon('send',17)} Prepare email (${picked.size})</button></div>
@@ -123,7 +137,7 @@ async function saveMaterials(form){
       await storeMaterial(info,blob);
     }
     if(profile!==owner)return;
-    w.materials.unshift(...batch.map(x=>x.info));libraryFilter=course;libraryQuery='';
+    w.materials.unshift(...batch.map(x=>x.info));libraryFilter=libraryQuery='';
     persist();if(dialog.open&&$('#file-form')===form)dialog.close();if(route==='library')render();toast('Saved to your library.');
   }catch{
     await Promise.allSettled(batch.map(({info})=>removeMaterial(info)));
@@ -145,11 +159,11 @@ async function useFile(m,action){
     if(token!==previewToken||profile!==owner||route!=='library')return;
     if(action==='fileStudy'){
       if(!plain){
-        modal('Study this material',`<form class="data-form stack" id="excerpt-form"><p>${esc(m.name)} · Paste a section to quiz yourself on. TOBULUS sees only the text you send.</p>
+        modal('Study this material',`<form class="data-form stack" id="excerpt-form" data-id="${m.id}"><p>${esc(m.name)} · Paste a section to quiz yourself on. TOBULUS sees only the text you send.</p>
           <label>Excerpt or question<textarea rows="8" maxlength="10000" name="excerpt" required></textarea></label>
           <button class="primary">Prepare a study question</button></form>`);return;
       }
-      return studyExcerpt(text);
+      return studyExcerpt(text,m);
     }
     if(!plain)filePreview=URL.createObjectURL(blob);
     modal('Reading desk',`<div class="file-preview"><h3>${esc(m.name)}</h3>
@@ -158,17 +172,19 @@ async function useFile(m,action){
       <button class="inline" data-action="fileGet" data-id="${m.id}">Download original</button></div></div>`);
   }catch{modal('File unavailable','<p>Open the browser where you added this material, or upload the original again here.</p>');}
 }
-function studyExcerpt(text){
+function studyExcerpt(text,material){
   if(chatPending){modal('TOBULUS is busy','<p>Wait for your current answer, then open this reading again.</p>');return;}
   if(!text.trim()){modal('Add an excerpt','<p>Enter some text to prepare your study question.</p>');return;}
   if(dialog.open)dialog.close();
-  studyTopic='My reading';studyDraft='Quiz me on this excerpt. Ask one question at a time and wait for my answer.\n\n'+text.trim().slice(0,10000);
+  studyTopic=material?(material.course+' · '+material.name.replace(/\.[^.]+$/,'')).slice(0,110):'My reading';
+  studyDraft='Quiz me on '+studyTopic+'. Ask one question at a time, using only this excerpt, and wait for my answer.\n\n'+text.trim().slice(0,10000);
   openStudy();
 }
 function fileAction(action,button){
   if(!action.startsWith('file'))return false;
   const files=profile.work.materials,id=button.dataset.id,m=files.find(x=>x.id===id);
   switch(action){
+    case 'fileReset':libraryQuery=libraryFilter='';render();break;
     case 'fileNew':case 'fileNote':fileForm(action==='fileNote');break;
     case 'filePick':
       letter=null;
