@@ -130,7 +130,8 @@ async function searchCampus(kind,topic='',country=profile?.country){
 function planResult(kind,index){
   const card=resultList(kind)[index];
   if(!card)return;
-  taskEditor(null,(kind==='groups'?'Contact ':kind==='jobs'?'Check applications for ':'')+card.name,'Task');
+  const category=kind.replace(/^feed-/,'');
+  taskEditor(null,(category==='groups'?'Contact ':['jobs','admissions'].includes(category)?'Check application for ':'')+card.name,'Task');
   const match=card.time.match(/^(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d))?/);
   if(match&&match[1]>=dayKey()){
     $('#task-form [name=date]').value=match[1];

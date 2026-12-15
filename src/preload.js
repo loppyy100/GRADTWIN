@@ -78,6 +78,7 @@ function prepareSources(){
     else if(kind==='updates'||kind==='regional')feed[kind]=state;
     else discoveries[kind]=state;
   }
+  captureFeed(desk);
 }
 async function requestSources(input){
   if(isFile())return {reason:'offline'};
@@ -128,7 +129,7 @@ function warmSources(force=false){
   desk.pending=Promise.allSettled(requests).then(()=>{
     if(desk!==deskSources)return;
     desk.pending=null;feed.loading=false;feed.day=today;
-    storeSources(desk);drawFeed();
+    captureFeed(desk);storeSources(desk);drawFeed();
   });
   return desk.pending;
 }

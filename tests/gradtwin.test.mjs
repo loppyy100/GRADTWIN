@@ -121,7 +121,7 @@ function uiContext(webFetch,location,preview=false,AudioContext){
     setTimeout:fn=>{queueMicrotask(fn);},clearTimeout(){}};
   return runInNewContext(scriptContent(source(preview?'GradTwin-preview.html':'GradTwin.html')).replace(/boot\(\);\s*$/,'')+
     '\n;({boot,events,navigate,room,loadFeed,showMap,tabbyPose,forecast,yearPlan,simulate:()=>scenario,interview:()=>practice,readFile:getMaterial,useFile,submitHomework,mailFiles,gmailMessage,reviewLetter,doc:document,win:window,tickSession,toggleRadio,submitChat,runPanel,searchCampus,sampleWorkspace,importProfile,store:localStorage,pageAction,saveTask,saveResume,rememberForm,profile:()=>profile,persisted:()=>saving,showStep,savePrompt,signIn,finish,storeLocal,unlock,clearProfile,'+
-    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,sourceCacheKey,programResults,resultList})',ctx);
+    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,dailyItems,sourceCacheKey,programResults,resultList})',ctx);
 }
 
 test('Setup, optional guest path, and dashboard render the entered details',async()=>{
@@ -1756,5 +1756,42 @@ test('Thin career pages keep listings separate from localized board links and ad
     assert.match(ui.body.innerHTML,[/jobseekers.bahamas.gov.bs/,/www.ncss.cn/,/www.jobberman.com/][i]);
     assert.match(ui.body.innerHTML,/relatedJob/);
     assert.equal(ui.jobCards().length,1);
+  }
+});
+
+test('Home gives each student actionable items immediately and publishes one stable mixed feed after refresh',async()=>{
+  for(const person of personas){
+    const release=[];
+    const ui=await studentDesk(person,q=>new Promise(resolve=>{
+      const cards=Array.from({length:20},(_,i)=>sampleSource(q,i+1));
+      if(q.kind==='updates')Object.assign(cards[0],{type:'news',time:logic.dayKey()});
+      cards.push({...cards[1],name:'Expired entry',time:logic.shiftDay(logic.dayKey(),-1)});
+      release.push(()=>resolve(Response.json({mode:'live',cards})));
+    }));
+    const initial=ui.dailyItems().map(c=>c.title).join('|');
+    assert.ok(ui.dailyItems().length>=15,person.major);
+    assert.equal(release.length,6);
+    for(const finish of release.slice(0,5))finish();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ui.dailyItems().map(c=>c.title).join('|'),initial);
+    assert.equal(ui.el('#feed-refresh').disabled,false);
+    release.at(-1)();await ui.sourceState().pending;
+    const w=ui.profile().work;
+    w.tasks.push({id:'week-test',when:logic.shiftDay(logic.dayKey(),3)+'T14:45',kind:'Exam',title:'Studio assessment',done:false});
+    w.applications.push({name:'Foundation scholarship',checks:0,url:'https://example.edu/scholarship',deadline:logic.shiftDay(logic.dayKey(),1)});
+    const items=ui.dailyItems();
+    assert.equal(items.length,18);
+    assert.equal(new Set(items.map(c=>c.title)).size,18);
+    assert.ok(items.every(c=>c.actions&&/(href=|data-action=)/.test(c.actions)));
+    assert.ok(items.some(c=>c.title==='Studio assessment'));
+    assert.ok(items.some(c=>c.title==='Foundation scholarship'));
+    assert.ok(items.some(c=>c.label.startsWith('School news')));
+    assert.equal(items.filter(c=>c.label.includes('TOBULUS tip')).length,1);
+    assert.ok(items.every(c=>c.title!=='Expired entry'));
+    for(const tab of ['study','updates','jobs','admissions','regional'])assert.ok(items.some(c=>c.tab===tab));
+    const before=items.map(c=>c.title).join('|');
+    const custom=ui.searchCampus('jobs','Architect','Canada');
+    release.at(-1)();await custom;
+    assert.equal(ui.dailyItems().map(c=>c.title).join('|'),before);
   }
 });

@@ -65,3 +65,9 @@
   .search-form[data-kind=jobs] #discovery-query{flex:1 0 100%}
   .search-form #career-country{max-width:none;flex:1}
 }
+
+.bulletin{overflow-wrap:anywhere}
+.feed-controls{flex-wrap:wrap}
+.feed-controls small{max-width:100%}
+.bulletin .feed-tag svg{flex:none}
+.bulletin.jobs{--tag:var(--seafoam)}
