@@ -1398,7 +1398,10 @@ test('Admission comparison isolates the supplied brief and rejects incomplete mo
   const ui=await openPreview();
   ui.navigate('admissions');
   assert.match(ui.body.innerHTML,/studyathit\.hit\.edu\.cn/);
-  assert.doesNotMatch(ui.body.innerHTML,/class="tracker program-card"|data-action="saveProgram"/);
+  const cards=ui.body.innerHTML.split('class="tracker program-card"').slice(1);
+  assert.ok(cards.length);
+  for(const card of cards){assert.match(card,/Curated · .*Check deadline/);assert.doesNotMatch(card,/Apply by/);}
+  assert.equal(ui.profile().work.applications?.length||0,0);
   click(ui,'newProgram');
   assert.match(ui.modal.innerHTML,/id="application-form"/);
 });
