@@ -2118,3 +2118,17 @@ test('Campus and admissions show relevant, labeled directory records offline wit
   const data=await postSearch(searchEnv,{kind:'groups',country:'Nigeria',school:personas[2].school,refresh:true},async url=>url.includes('tavily')?Response.json({results:[{title:'Nursing Journal Conference',content:'Nursing Association',url:'https://unilag.edu.ng/papers'}]}):modelReply('{"cards":[]}'));
   assert.equal(data.cards.length,0);
 });
+
+test('Snippets and TOBULUS strip HTML, markdown tables and CSS without losing content',async()=>{
+  const {cleanSnippet}=await import('../src/discovery.js');
+  const raw='# Machine Learning Intern ## About\n| Location | Shanghai |\n|---|---|\n#000000 button-secondary hover <i>Studio</i> [Source](https://example.org/)';
+  for(const chat of [true,false]){
+    const text=cleanSnippet(raw,chat);
+    assert.match(text,/Machine Learning Intern About/);assert.match(text,/Location · Shanghai/);
+    assert.doesNotMatch(text,/[#|<>]|button-secondary|hover|https/);
+  }
+  const ui=uiContext(localFetch(sampleEnv,async()=>modelReply(raw)),new URL(local+'/twin'));
+  await signInGuest(ui);await ui.submitChat('Explain the posting.');
+  assert.match(ui.body.innerHTML,/Location · Shanghai/);
+  assert.doesNotMatch(ui.body.innerHTML,/button-secondary|#000000/);
+});

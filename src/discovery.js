@@ -6,6 +6,20 @@ const discoveryTypes = {
   groups:{label:'Student groups',icon:'users'},
   jobs:{label:'Opportunities',icon:'briefcase'}
 };
+function cleanSnippet(value,chat=false){
+  let text=String(value??'').replace(/&(?:amp|lt|gt|nbsp|quot|#39);/gi,s=>({'&amp;':'&','&lt;':'<','&gt;':'>','&nbsp;':' ','&quot;':'"','&#39;':"'"})[s.toLowerCase()])
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
+    .replace(/<\/?[a-z][^>\n]{0,600}>/gi,' ')
+    .replace(/(?:^|\s)[.#]?[\w:.-]+[ \t]*\{[^{}\n]*:[^{}\n]*\}/g,' ')
+    .replace(/#[a-f\d]{3,8}\b|\b(?:btn|button|text|bg|hover|focus|border)-(?:primary|secondary|active|hover|[#\w-]+-\d{2,3})\b(?:\s+hover\b)?/gi,' ')
+    .replace(/!?\[([^\]\n]+)\]\([^)\n]*\)/g,'$1')
+    .replace(/(^|\s)#{1,6}\s+/g,'$1').replace(/^```[^\n]*$/gm,'')
+    .replace(/^\s*\|?[\s:|-]*-{3}[\s:|-]*\|?\s*$/gm,'')
+    .replace(/^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$/gm,'').replace(/[ \t]+\|[ \t]+/g,' · ')
+    .replace(/__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`/g,'$1$2$3');
+  if(!chat)text=text.replace(/\*\*?|(?:^|\s)_[^_\n]+_(?=\s|$)/g,s=>s.replace(/[*_]/g,'')).replace(/\s+/g,' ');
+  return text.trim();
+}
 function safeSource(raw){
   if(typeof raw!=='string')return '';
   try{
@@ -98,4 +112,4 @@ function jobBoards(term,country,graduate){
     ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
   ].filter(Boolean);
 }
-export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage};
+export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet};

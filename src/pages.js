@@ -431,12 +431,12 @@ function checkReminders(){
 }
 
 function readable(text){
-  return esc(text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/^\s*#{1,4} (.*)$/gm,'<strong>$1</strong>').replace(/^- /gm,'• ');
+  return esc(cleanSnippet(text,true)).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/^- /gm,'• ');
 }
 function twinPage(){
   const w=profile.work;
   const prompts=['Quiz me on a topic','Help with homework','Plan my week','Build a career roadmap'];
-  const chatLines=w.messages.map(({content,role},i)=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${readable(content)}</div>
+  const chatLines=w.messages.map(({content,role},i)=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${role==='user'?esc(content):readable(content)}</div>
     ${role==='assistant'?`<button class="inline" data-action="chatTask" data-index="${i}">${icon('plus',15)}Add a follow-up task</button>`:''}</div>`).join('');
   return `<div class="chat-card card">
     <div class="row"><button class="status-link" data-action="aiHelp">${icon('spark',18)} ${aiStatus()}</button>

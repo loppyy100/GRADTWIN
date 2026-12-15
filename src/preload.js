@@ -36,7 +36,7 @@ function cleanCards(data,kind){
     seen.add(key);links.add(url);return true;
   }).map(({url,name,time,location,description,type,verified})=>{
     const confirmed=kind==='admissions'&&verified===true&&academicSite(url)&&!!listedDate(time);
-    return {url,name,time:kind==='admissions'&&!confirmed?'Check deadline':time,location,description,type:typeof type==='string'?type:'',
+    return {url,name:cleanSnippet(name),time:kind==='admissions'&&!confirmed?'Check deadline':cleanSnippet(time),location:cleanSnippet(location),description:cleanSnippet(description),type:typeof type==='string'?type:'',
       ...kind==='admissions'?{verified:confirmed}:{}};
   });
 }

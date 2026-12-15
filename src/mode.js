@@ -51,7 +51,7 @@ function syncStudy(){
   if(!inStudy||!dialog.open)return;
   const log=$('#mode-log'),input=$('#mode-text');
   const messages=profile.work.messages;
-  log.innerHTML=messages.map(({role,content})=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${readable(content)}</div></div>`).join('')+
+  log.innerHTML=messages.map(({role,content})=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${role==='user'?esc(content):readable(content)}</div></div>`).join('')+
     (chatPending?`<div class="bubble user">${esc(chatPending)}</div><div class="thinking">TOBULUS is thinking…</div>`:
     !messages.length?`<div class="mode-hello"><h4>Ready when you are</h4><p>${studyTopic?'Try explaining '+esc(studyTopic)+' from memory. Where did you get stuck?':'Give me one hard problem. We can work through it together, one step at a time.'}</p></div>`:'');
   log.scrollTop=log.scrollHeight;

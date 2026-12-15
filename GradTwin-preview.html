@@ -2584,6 +2584,20 @@ const discoveryTypes = {
   groups:{label:'Student groups',icon:'users'},
   jobs:{label:'Opportunities',icon:'briefcase'}
 };
+function cleanSnippet(value,chat=false){
+  let text=String(value??'').replace(/&(?:amp|lt|gt|nbsp|quot|#39);/gi,s=>({'&amp;':'&','&lt;':'<','&gt;':'>','&nbsp;':' ','&quot;':'"','&#39;':"'"})[s.toLowerCase()])
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
+    .replace(/<\/?[a-z][^>\n]{0,600}>/gi,' ')
+    .replace(/(?:^|\s)[.#]?[\w:.-]+[ \t]*\{[^{}\n]*:[^{}\n]*\}/g,' ')
+    .replace(/#[a-f\d]{3,8}\b|\b(?:btn|button|text|bg|hover|focus|border)-(?:primary|secondary|active|hover|[#\w-]+-\d{2,3})\b(?:\s+hover\b)?/gi,' ')
+    .replace(/!?\[([^\]\n]+)\]\([^)\n]*\)/g,'$1')
+    .replace(/(^|\s)#{1,6}\s+/g,'$1').replace(/^```[^\n]*$/gm,'')
+    .replace(/^\s*\|?[\s:|-]*-{3}[\s:|-]*\|?\s*$/gm,'')
+    .replace(/^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$/gm,'').replace(/[ \t]+\|[ \t]+/g,' · ')
+    .replace(/__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`/g,'$1$2$3');
+  if(!chat)text=text.replace(/\*\*?|(?:^|\s)_[^_\n]+_(?=\s|$)/g,s=>s.replace(/[*_]/g,'')).replace(/\s+/g,' ');
+  return text.trim();
+}
 function safeSource(raw){
   if(typeof raw!=='string')return '';
   try{
@@ -3527,7 +3541,7 @@ function cleanCards(data,kind){
     seen.add(key);links.add(url);return true;
   }).map(({url,name,time,location,description,type,verified})=>{
     const confirmed=kind==='admissions'&&verified===true&&academicSite(url)&&!!listedDate(time);
-    return {url,name,time:kind==='admissions'&&!confirmed?'Check deadline':time,location,description,type:typeof type==='string'?type:'',
+    return {url,name:cleanSnippet(name),time:kind==='admissions'&&!confirmed?'Check deadline':cleanSnippet(time),location:cleanSnippet(location),description:cleanSnippet(description),type:typeof type==='string'?type:'',
       ...kind==='admissions'?{verified:confirmed}:{}};
   });
 }
@@ -5793,7 +5807,7 @@ function syncStudy(){
   if(!inStudy||!dialog.open)return;
   const log=$('#mode-log'),input=$('#mode-text');
   const messages=profile.work.messages;
-  log.innerHTML=messages.map(({role,content})=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${readable(content)}</div></div>`).join('')+
+  log.innerHTML=messages.map(({role,content})=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${role==='user'?esc(content):readable(content)}</div></div>`).join('')+
     (chatPending?`<div class="bubble user">${esc(chatPending)}</div><div class="thinking">TOBULUS is thinking…</div>`:
     !messages.length?`<div class="mode-hello"><h4>Ready when you are</h4><p>${studyTopic?'Try explaining '+esc(studyTopic)+' from memory. Where did you get stuck?':'Give me one hard problem. We can work through it together, one step at a time.'}</p></div>`:'');
   log.scrollTop=log.scrollHeight;
@@ -7110,12 +7124,12 @@ function checkReminders(){
 }
 
 function readable(text){
-  return esc(text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/^\s*#{1,4} (.*)$/gm,'<strong>$1</strong>').replace(/^- /gm,'• ');
+  return esc(cleanSnippet(text,true)).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/^- /gm,'• ');
 }
 function twinPage(){
   const w=profile.work;
   const prompts=['Quiz me on a topic','Help with homework','Plan my week','Build a career roadmap'];
-  const chatLines=w.messages.map(({content,role},i)=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${readable(content)}</div>
+  const chatLines=w.messages.map(({content,role},i)=>`<div class="bubble ${role}"><b>${role==='user'?'You':'TOBULUS'}</b><div>${role==='user'?esc(content):readable(content)}</div>
     ${role==='assistant'?`<button class="inline" data-action="chatTask" data-index="${i}">${icon('plus',15)}Add a follow-up task</button>`:''}</div>`).join('');
   return `<div class="chat-card card">
     <div class="row"><button class="status-link" data-action="aiHelp">${icon('spark',18)} ${aiStatus()}</button>

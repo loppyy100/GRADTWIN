@@ -1,4 +1,4 @@
-import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage} from '../src/discovery.js';
+import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet} from '../src/discovery.js';
 import {response,settings} from './kimi.mjs';
 
 const searchCache=new Map();
@@ -184,12 +184,12 @@ function assembleCards(entries,sources,q){
     if(!Number.isInteger(entry?.sourceId))continue;
     const page=sources[entry.sourceId-1];
     if(!page)continue;
-    const name=cleanSource(entry.name,140),description=cleanSource(entry.description,240)||cleanSource(page.text,180);
+    const name=cleanSnippet(cleanSource(entry.name,180)).slice(0,140),description=cleanSnippet(cleanSource(entry.description,400)||page.text).slice(0,240);
     if(!name||!description||expiredSource(name+' '+description,q.kind,q.today))continue;
     const key=sourceTitleKey(name),urlKey=sourceURLKey(page.url);
     if(seen.has(key)||jobs&&links.has(urlKey))continue;
-    let time=cleanSource(entry.time,100);
-    const location=cleanSource(entry.location,110)||'Location not listed';
+    let time=cleanSnippet(cleanSource(entry.time,100));
+    const location=cleanSnippet(cleanSource(entry.location,110))||'Location not listed';
     const news=daily&&entry.type==='news';
     if(jobs){
       const [employer,role]=name.split(/\s+·\s+/);
