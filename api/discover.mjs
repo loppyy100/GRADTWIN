@@ -13,7 +13,9 @@ function extractSourceDates(text){
     const date=m[1]?clockDate(m[1],m[2],m[3]):m[7]?clockDate(m[7],months.indexOf(m[5])+1,m[4]||m[6]):clockDate(m[10],+m[9]>12?m[8]:m[9],+m[9]>12?m[9]:m[8]);
     if(!date)continue;
     const prefix=text.slice(Math.max(0,m.index-48),m.index);
-    const closing=/(?:deadline|apply (?:by|before)|applications? (?:close[sd]?|due|until|end)|closing date|last date|closes? on|valid (?:through|until)|截止|报名至)[^.;。]{0,30}$/i.test(prefix);
+    const closing=/(?:\bdeadline(?: for applications?)?|\bapply (?:by|before)|\bapplications? (?:close[sd]?|due|until|end)|\bclosing date|\blast date to apply|\bcloses? on|截止(?:日期|时间)?|报名至)(?:\s+(?:is|on|by|at|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?[\s,.:：\-–]*$/i.test(prefix)&&
+      !/(?:tentative|approximate|expected|unconfirmed|estimated|provisional|not confirmed|priority opens?|opening date|applications? open)[^.;]{0,35}$/i.test(prefix)&&
+      !/^[\s,()[\]-]*(?:tentative|unconfirmed|subject to change|expected|provisional|opens?\b)/i.test(text.slice(m.index+m[0].length));
     const start=/(?:start(?:ing)? date|starts? on|commences?|入职时间)[^.;。]{0,20}$/i.test(prefix);
     dates.push({date,closing,start});
   }
@@ -32,6 +34,18 @@ function jobVariants(q){
       area+' '+q.topic+' '+(q.graduate?'junior trainee':'assistant intern')+' application deadline employer',
     '('+related(1,4)+') remote worldwide '+area+' '+stage+' apply'
   ];
+}
+function admissionDate(page,name,today){
+  if(!academicSite(page.url)||!page.officialText)return '';
+  const candidates=new Set();
+  const text=page.officialText;
+  const names=sourceTitleKey(name);
+  const inTitle=sourceTitleKey(page.title).includes(names);
+  for(const m of text.matchAll(/[^.!?\n]+[.!?\n]?/g)){
+    if(!inTitle&&!sourceTitleKey(m[0]).includes(names))continue;
+    for(const d of extractSourceDates(m[0]))if(d.closing&&d.date>=today)candidates.add(d.date);
+  }
+  return candidates.size===1?[...candidates][0]:'';
 }
 function campusDomain(q){
   if(/university of (the )?bahamas/i.test(q.school)&&/bahamas/i.test(q.country))return 'ub.edu.bs';
@@ -112,8 +126,8 @@ function directAcademic(page,q){
     if(dates.length&&!future.length)return;
   }else if(q.kind==='admissions'){
     if(!/bachelor|master|scholarship|bursary|fellowship|\bbsc\b|\bmsc\b|奖学金|本科|硕士/i.test(name))return;
-    date=future.find(d=>d.closing)?.date;
-    if(!date)return;
+    if(dates.some(d=>d.closing&&d.date<q.today)&&!future.some(d=>d.closing))return;
+    date=admissionDate(page,name,q.today);
   }else return;
   return {name,description:text.slice(0,180),time:date,sourceId:page.sourceId};
 }
@@ -187,13 +201,14 @@ function assembleCards(entries,sources,q){
       const text=page.title+' '+page.text+' '+(page.groups||[]).join(' ');
       const dates=extractSourceDates(text);
       const date=listedDate(time);
-      if(date&&(date<q.today&&!news||!dates.some(d=>d.date===date)))continue;
+      if(q.kind!=='admissions'&&date&&(date<q.today&&!news||!dates.some(d=>d.date===date)))continue;
       if(q.kind==='events'&&(!date||!/^20\d\d-\d\d-\d\d/.test(time)))continue;
       if(!daily&&!supportedTitle(name,sourceTitleKey(text)))continue;
       if(q.kind==='admissions'){
         const deadlines=dates.filter(d=>d.closing);
-        if(!date||!deadlines.some(d=>d.date===date))continue;
-        time=date;
+        if(deadlines.length&&deadlines.every(d=>d.date<q.today))continue;
+        time=admissionDate(page,name,q.today)||'Check deadline';
+        if(time==='Check deadline'&&/\b(deadline|apply by|confirmed|closes? on)\b/i.test(description))entry.unverified=true;
       }
       if(q.kind==='groups'&&!date){
         if(!page.groups?.includes(name)&&dates.length&&dates.every(d=>d.date<q.today))continue;
@@ -207,7 +222,8 @@ function assembleCards(entries,sources,q){
       if(news?(age<0||age>30):age>0)continue;
     }
     seen.add(key);links.add(urlKey);
-    cards.push({name,description,url:page.url,time:time||'Time not listed',location,
+    cards.push({name,description:entry.unverified?'Check the application dates and entry requirements at the source.':description,url:page.url,time:time||'Time not listed',location,
+      ...q.kind==='admissions'?{verified:!!listedDate(time)}:{},
       ...daily?{type:news?'news':'event'}:{}});
   }
   if(jobs)cards.sort((a,b)=>jobRank(b,q)-jobRank(a,q)||(listedDate(a.time)||'9999').localeCompare(listedDate(b.time)||'9999'));
@@ -236,7 +252,7 @@ async function sourceBatch(query,q,transport,tavily){
     method:'POST',redirect:'error',signal:AbortSignal.timeout(7000),
     headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},
     body:JSON.stringify({query:query.slice(0,380),topic:'general',max_results:20,...daily?{time_range:'month'}:{},
-      search_depth:'basic',include_answer:false,include_raw_content:directory?'markdown':false,safe_search:true,
+      search_depth:'basic',include_answer:false,include_raw_content:directory?'markdown':q.kind==='admissions'?'text':false,safe_search:true,
       ...daily?{include_published_date:true}:{}})
   });
   if(!response.ok)throw new Error();
@@ -248,6 +264,7 @@ async function sourceBatch(query,q,transport,tavily){
     const published=daily&&typeof p.published_date==='string'&&Date.parse(p.published_date);
     const page={url,title:cleanSource(p.title,190),text:text+(published?' Published '+new Date(published).toISOString().slice(0,10):'')};
     if(directory&&typeof p.raw_content==='string')page.groups=directoryGroups({...page,directory:p.raw_content.slice(0,45000)},q);
+    if(q.kind==='admissions'&&academicSite(url)&&typeof p.raw_content==='string')page.officialText=p.raw_content.slice(0,48000);
     return [page];
   });
 }
@@ -285,6 +302,7 @@ async function runDiscovery(q,transport,config,tavily){
         if(!(q.kind==='jobs'?jobEvidence(page,q):schoolResult(page,q)))continue;
         if(seen.has(key)){
           if(page.groups?.length)seen.get(key).groups=page.groups;
+          if(page.officialText)seen.get(key).officialText=page.officialText;
           continue;
         }
         const item={...page,sourceId:pages.length+1,position,order:i};

@@ -382,7 +382,7 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
     assert.equal(payload.mode,'live');
     assert.equal(payload.cards.length,1);
     assert.equal(payload.cards[0].url,kind==='jobs'?'https://campus.example/position':'https://campus.example/events');
-    assert.equal(payload.cards[0].time,cardExample.time);
+    assert.equal(payload.cards[0].time,kind==='admissions'?'Check deadline':cardExample.time);
   }
 });
 
@@ -1812,7 +1812,7 @@ test('School searches prefer official sources, reject stale or invented dates an
       const title=kind==='admissions'?'Bachelor of '+topic:kind==='groups'?topic+' club':topic+' workshop';
       const entry=i=>{
         const date=logic.shiftDay(day,i===2?-1:i+1);
-        return {title:title+' '+i,content:'For students at '+p.school+'. '+(kind==='admissions'?'Apply by ':'Starts ')+date,
+        return {title:title+' '+i,raw_content:'Apply by '+date,content:'For students at '+p.school+'. '+(kind==='admissions'?'Apply by ':'Starts ')+date,
           url:'https://'+(i===0?'conferencealerts.com':i===1?'partners.example':'college.edu')+'/'+kind+'/'+i};
       };
       const input={kind,topic,school:p.school,country:p.country,day,refresh:true};
@@ -2041,4 +2041,22 @@ test('Expired and closed sources never survive search or cached Apply links',asy
   await ui.sourceState().pending;
   assert.ok(!ui.dailyItems().some(c=>c.title.includes('Gallery assistant')));
   assert.equal(ui.jobCards().length,0);assert.equal(ui.programResults().length,0);
+});
+
+test('Admissions only carries official closing evidence into the shortlist',async()=>{
+  const future=logic.shiftDay(logic.dayKey(),40),next=logic.shiftDay(logic.dayKey(),60);
+  const texts=['Opens '+future,'Estimated deadline '+future,'Apply by '+future,'Deadline for applications: '+next,'Deadline: opening on '+future,''];
+  const data=await postSearch(searchEnv,{kind:'admissions',country:'Bahamas',topic:'Design',refresh:true},async url=>{
+    if(url.includes('tavily'))return Response.json({results:texts.map((raw_content,i)=>({
+      title:'Bachelor of Design '+i,content:'Admission office. Apply by '+future,raw_content,
+      url:'https://'+(i===2?'other.example':'college.edu')+'/'+i}))});
+    return modelReply('{"cards":[]}');
+  });
+  assert.equal(data.cards.length,5);
+  assert.ok(data.cards.every(c=>c.url.includes('college.edu')));
+  for(const c of data.cards)assert.equal(c.time,c.name.endsWith('3')?next:'Check deadline');
+  const ui=await studentDesk(personas[0],q=>Response.json(q.kind==='admissions'?data:{mode:'unavailable'}));
+  await ui.sourceState().pending;ui.navigate('admissions');
+  const i=ui.programResults().findIndex(c=>!c.verified);click(ui,'saveProgram',{index:String(i)});
+  assert.match(ui.modal.innerHTML,/name="deadline"[^>]+value=""/);
 });

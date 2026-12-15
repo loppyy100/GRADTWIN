@@ -66,7 +66,7 @@ function feedItems(kind){
   for(const [i,c] of resultList(actionKey).entries()){
     const news=c.type==='news',job=kind==='jobs',aid=kind==='admissions',date=listedDate(c.time);
     if(date&&(news?date>today||date<shiftDay(today,-30):date<today))continue;
-    if(!date&&!job&&kind!=='groups')continue;
+    if(!date&&!job&&!aid&&kind!=='groups')continue;
     if(!news&&!job&&!aid&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<now)continue;
     const name=job?'Career':aid?/scholar|funding|奖学金/i.test(c.name)?'Scholarship':'Application':
       news?'School news':kind==='groups'?'Student group':kind==='regional'?'Regional event':'Campus event';
@@ -74,7 +74,7 @@ function feedItems(kind){
     const plan=`<button class="inline" data-action="planResult" data-kind="${actionKey}" data-index="${i}">Plan</button>`;
     batch.push({tab,title:c.name,label:name+' · '+when,text:c.description,source:new URL(c.url).hostname,
       location:c.location!=='Location not listed'?c.location:'',url:c.url,date,
-      actions:feedLink(c.url,job||aid?'Apply':'Source')+(job||aid||news?'':mapButton(c,actionKey,i))+(news?'':plan)});
+      actions:feedLink(c.url,job||aid&&c.verified?'Apply':'Source')+(job||aid||news?'':mapButton(c,actionKey,i))+(news?'':plan)});
   }
   return batch.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
 }

@@ -26,13 +26,17 @@ function cleanCards(data,kind){
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
-    if(!date&&['events','admissions','updates','regional'].includes(kind))return false;
+    if(!date&&['events','updates','regional'].includes(kind))return false;
     if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
     if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
     const key=sourceTitleKey(c.name),url=sourceURLKey(c.url);
     if(seen.has(key)||kind==='jobs'&&links.has(url))return false;
     seen.add(key);links.add(url);return true;
-  }).map(({url,name,time,location,description,type})=>({url,name,time,location,description,type:typeof type==='string'?type:''}));
+  }).map(({url,name,time,location,description,type,verified})=>{
+    const confirmed=kind==='admissions'&&verified===true&&academicSite(url)&&!!listedDate(time);
+    return {url,name,time:kind==='admissions'&&!confirmed?'Check deadline':time,location,description,type:typeof type==='string'?type:'',
+      ...kind==='admissions'?{verified:confirmed}:{}};
+  });
 }
 function savedSources(){
   try{

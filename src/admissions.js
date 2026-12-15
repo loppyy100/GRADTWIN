@@ -18,7 +18,7 @@ function programCards(){
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
     ${programResults().slice(0,limit).map((c,i)=>`<div class="tracker program-card">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
-      <small>${esc([programLevel(c.name),new URL(c.url).hostname,'Apply by '+c.time].join(' · '))}</small>
+      <small>${esc([programLevel(c.name),new URL(c.url).hostname,c.verified?'Apply by '+c.time:'Check deadline'].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
       <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
     ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:programResults().length<15?sourceHint(state,'admissions'):''}</div>`;
@@ -83,7 +83,7 @@ function editApplication(item={},index=-1){
   modal('Application details',`<form class="data-form stack" id="application-form" data-index="${index}">
     <label>Program or scholarship<input required name="title" maxlength="120" value="${esc(item.name||'')}"></label>
     <label>Source page<input required type="url" name="source" maxlength="2500" value="${esc(item.url||'')}" placeholder="https://…"></label>
-    <label>Confirmed deadline (optional)<input type="date" name="deadline" min="2000-01-01" max="2099-12-31" value="${item.deadline||''}"></label>
+    <label>Deadline you verified (optional)<input type="date" name="deadline" min="2000-01-01" max="2099-12-31" value="${item.deadline||''}"></label>
     ${applicationSteps.map((s,n)=>`<label class="step-check"><input type="checkbox" name="checks" value="${1<<n}" ${item.checks&(1<<n)?'checked':''}>${s}</label>`).join('')}
     <p class="error" hidden role="alert"></p><button class="primary">Save to shortlist</button>
     ${index>=0?`<button type="button" class="remove" data-action="removeProgram" data-index="${index}">Remove from shortlist</button>`:''}</form>`);
@@ -115,7 +115,7 @@ function admissionAction(action,button){
   }
   else if(action==='saveProgram'){
     const result=programResults()[index];
-    if(result)editApplication({...result,deadline:listedDate(result.time)});
+    if(result)editApplication({...result,deadline:result.verified?listedDate(result.time):''});
   }
   else if(action==='editProgram')editApplication(item,index);
   else if(action==='removeProgram'){applicationList().splice(index,1);persist();closeApplication();}
