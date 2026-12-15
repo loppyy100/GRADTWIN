@@ -6066,8 +6066,9 @@ function roadmapPage(){
     <div class="columns route-detail"><section class="card"><div class="row"><small>YEAR ${activeYear} · ${phase.done} COMPLETE</small>
       <button class="inline" data-action="milestoneNew">${icon('plus',16)}Add milestone</button></div>
       <h2>${phase.aim}</h2>
+      ${activeYear>current?`<p>Plan ahead now. You can mark these milestones complete when you reach year ${activeYear}.</p>`:''}
       ${phase.goals.map((m,index)=>`<div class="milestone ${m.done?'achieved':''}">
-        ${m.key==='focus'?`<span class="dynamic-goal">${icon('book',17)}</span>`:`<button class="goal-check" data-action="milestoneToggle" data-index="${index}" aria-label="Complete ${esc(m.title)}" aria-pressed="${m.done}">${m.done?icon('check',18):''}</button>`}
+        ${m.key==='focus'?`<span class="dynamic-goal">${icon('book',17)}</span>`:`<button class="goal-check" data-action="milestoneToggle" ${activeYear>current?'disabled':''} data-index="${index}" aria-label="Complete ${esc(m.title)}" aria-pressed="${m.done}">${m.done?icon('check',18):''}</button>`}
         <div><strong>${esc(m.title)}</strong>
         ${m.key==='focus'?`<small>Updates from Grades when your latest scores change.</small>${gradeActions(alert.index)}`:`<div class="links">
           <button class="inline" data-action="milestonePlan" data-index="${index}">${icon('calendar',15)}Plan</button>
@@ -6142,7 +6143,9 @@ function roadAction(action,button){
   if(!action.startsWith('milestone'))return false;
   const m=yearPlan(activeYear).goals[index];
   switch(action){
-    case 'milestoneToggle':setMilestone({...m,done:!m.done});break;
+    case 'milestoneToggle':
+      if(!m||m.key==='focus'||activeYear>+profile.year)return true;
+      setMilestone({...m,done:!m.done});break;
     case 'milestonePlan':taskEditor(null,m.title,'Study');break;
     case 'milestoneStudy':openStudy(m.title);break;
     case 'milestoneEdit':case 'milestoneNew':

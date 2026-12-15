@@ -985,8 +985,12 @@ test('The roadmap adapts to duration, links study and planner and preserves edit
   assert.equal((ui.body.innerHTML.match(/data-action="pickYear"/g)||[]).length,4);
   assert.match(ui.body.innerHTML,/Overfitting/);
   assert.match(ui.body.innerHTML,/PyTorch/);
-  click(ui,'pickYear',{year:'3'});click(ui,'milestoneToggle',{index:'0'});
-  assert.equal(ui.yearPlan(3).done,1);
+  click(ui,'pickYear',{year:'4'});click(ui,'milestoneToggle',{index:'0'});
+  assert.equal(ui.yearPlan(4).done,0);
+  assert.match(ui.body.innerHTML,/data-action="milestoneToggle" disabled/);
+  click(ui,'pickYear',{year:'1'});click(ui,'milestoneToggle',{index:'0'});
+  assert.equal(ui.yearPlan(1).done,1);
+  click(ui,'pickYear',{year:'3'});
   click(ui,'milestoneNew');
   submitPanel(ui,'milestone-form',{title:'Present my shortest-path benchmark'});
   assert.match(ui.body.innerHTML,/Present my shortest-path benchmark/);
