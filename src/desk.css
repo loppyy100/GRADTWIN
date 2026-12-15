@@ -85,7 +85,9 @@ dialog:has(#schedule-form){width:min(940px,95vw)}
 /* Campus photo and job results */
 .campus-hero{display:flex;flex-direction:column;justify-content:flex-end;gap:25px;min-height:clamp(265px,26vw,430px);color:white;background:var(--campus) center 55%/cover}
 .campus-hero::before{background:linear-gradient(0deg,#20192dea,#20192d4d 70%,transparent 100%),linear-gradient(100deg,#251e3b70,transparent 72%)}
-.school-photo{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}
+.school-photo{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;opacity:0}
+.school-photo.ready{opacity:1}
+@media(prefers-reduced-motion:no-preference){.school-photo{transition:opacity .35s ease}}
 .cover-copy h2,.page .campus-hero small{color:#fff;text-shadow:0 2px 5px #251e3b99}
 .cover-tools,.cover-tools>div,.listing>div+div{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
 .cover-tools{justify-content:space-between}

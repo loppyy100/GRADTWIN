@@ -14,10 +14,14 @@ function commonsPhotos(pages){
   const score=p=>/campus|university|library|building|hall|garden|学院|大学|校园/i.test(p.title)?1:0;
   return result.sort((a,b)=>score(b)-score(a)).slice(0,6);
 }
-function campusCover(){
+function activeCover(){
   const w=profile.work,items=photos?.items||[];
-  const cover=items.find(p=>p.title===w.photoChoice)||items[0];
+  const cover=items.find(p=>p.title===w.photoChoice)||(photos?.loading&&w.photoChoice?null:items[0]);
   const src=w.photo||cover?.src;
+  return {w,items,cover,src};
+}
+function campusCover(){
+  const {w,items,cover,src}=activeCover();
   const credit=w.photo?'My photo':cover?`<a href="https://commons.wikimedia.org/wiki/${encodeURIComponent(cover.title)}" target="_blank" rel="noopener noreferrer">${esc(cover.author)} · ${esc(cover.license)} ↗</a>`:'Campus illustration';
   return `${src?`<img class="school-photo" alt="${w.photo?'Your campus photo':esc(cover.title.slice(5))}" src="${esc(src)}">`:''}
     <div class="cover-copy"><span class="eyebrow">${esc(profile.country)} · Year ${profile.year}</span><h2>${esc(profile.school)}</h2><p>${esc(profile.major)}</p></div>
@@ -30,18 +34,30 @@ function campusCover(){
 function refreshCover(){
   const target=$('.campus-hero');
   if(!target||!profile||route!=='campus'||editing)return;
+  const previous=target.querySelector?.('.school-photo');
+  if(previous?.src&&previous.src===activeCover().src){
+    const template=document.createElement('template');
+    template.innerHTML=campusCover();
+    target.querySelector('.cover-tools').replaceWith(template.content.querySelector('.cover-tools'));
+    return;
+  }
   target.innerHTML=campusCover();
   watchCover();
 }
 function watchCover(){
   const img=$('.school-photo');
-  if(!img||profile.work.photo)return;
+  if(!img||img.dataset.watched)return;
+  img.dataset.watched='true';
   const source=photos;
-  img.addEventListener('error',()=>{
-    if(!img.isConnected||source!==photos||!source)return;
+  const ready=()=>img.classList.add('ready');
+  const failed=()=>{
+    if(!img.isConnected||source!==photos||!source||profile?.work.photo)return;
     source.items=source.items.filter(p=>p.src!==img.src);
     refreshCover();
-  },{once:true});
+  };
+  if(img.complete)return img.naturalWidth?ready():failed();
+  img.addEventListener('load',ready,{once:true});
+  img.addEventListener('error',failed,{once:true});
 }
 async function loadCampusPhotos(force=false){
   watchCover();
