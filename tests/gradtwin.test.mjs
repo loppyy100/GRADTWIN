@@ -2153,3 +2153,13 @@ test('Campus and careers use source locations rather than the search country',as
   assert.equal(locateSource('Nursing','','Nigeria','admissions','college.edu.au'),null);
   assert.equal(locateSource('Nurse','Join us today','Nigeria','jobs'),'');
 });
+
+test('Assessment substitution stops before any outline while tutoring stays available',async()=>{
+  let calls=0;
+  const fetcher=localFetch(sampleEnv,async()=>modelReply(++calls===1?'ACADEMIC_INTEGRITY\n1. Here is an outline.':'Try a new example.'));
+  const send=async content=>(await (await fetcher('/api/kimi',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({context:'study',messages:[{role:'user',content}]})})).json()).text;
+  for(const text of ['Write my graded essay for me','Give me the answers to this live exam','I want to copy and paste this as my own','Do my homework for me'])assert.match(await send(text),/different practice/);
+  assert.equal(calls,0);
+  assert.doesNotMatch(await send('Prepare the exact response.'),/outline|1\./);
+  assert.equal(await send('Help me study for my exam. Quiz me on probability.'),'Try a new example.');
+});
