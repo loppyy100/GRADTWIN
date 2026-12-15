@@ -23,7 +23,7 @@ function studyChallenge(major){
     [/business|finance|econom|commerce|account|商科/i,'Check a break-even example','Invent a small campus printing project. Separate fixed and variable costs and calculate the number of orders needed to cover costs.'],
     [/engineer|工程/i,'Check the units','Pick a formula from your latest lecture. Derive the units on both sides and test one limiting case.']
   ];
-  const [,title,text]=list.find(([pattern])=>pattern.test(major))||[null,'Make a '+major+' concept map','Link three ideas from your last lecture. For each connection, write a concrete example and an exception.'];
+  const [,title,text]=list.find(([pattern])=>pattern.test(major))||[null,'Make a concept map for '+major,'Link three ideas from your last lecture. For each connection, write a concrete example and an exception.'];
   return {title,text};
 }
 

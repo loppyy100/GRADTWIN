@@ -2216,3 +2216,12 @@ test('Blind Panel explains that a single model provides the five reviews',async(
   assert.match(ui.body.innerHTML,/One AI model reviews/);assert.doesNotMatch(ui.body.innerHTML,/independent reviewers/);
   click(ui,'prepareReview');assert.match(ui.modal.innerHTML,/One model runs five reviews/);
 });
+
+test('Single-item weeks, AI roles and the milestone title use clear labels',async()=>{
+  const ui=await openPreview(),p=ui.profile();
+  p.role='AI Engineer';p.work.tasks=[{id:'one',title:'Solo',when:logic.dayKey()+'T16:00',kind:'Study'}];
+  ui.navigate('planner');assert.match(ui.body.innerHTML,/Full week · 1 item</);
+  assert.doesNotMatch(JSON.stringify(ui.dailyItems()),/\ba AI Engineer/);
+  ui.navigate('roadmap');click(ui,'milestoneNew');
+  assert.match(ui.modal.innerHTML,/Milestone title · Year 2<textarea name="title"/);
+});

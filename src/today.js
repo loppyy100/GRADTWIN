@@ -122,7 +122,7 @@ function weeklyAgenda(){
   const first=mondayOf(selectedDay),end=shiftDay(first,7);
   const week=byDate().filter(t=>t.when>=first&&t.when<end);
   if(!week.length)return '';
-  return `<details class="inset"><summary>Full week · ${week.length} items</summary>${week.map(t=>`<button class="later" data-action="editTask" data-id="${t.id}">${esc(t.title)}<small>${dateLabel(t.when.slice(0,10))} · ${t.when.slice(11)}${t.end?' – '+t.end:''} · ${esc([t.number,t.room,t.attendance].filter(Boolean).join(' · ')||t.kind)}</small></button>`).join('')}</details>`;
+  return `<details class="inset"><summary>Full week · ${week.length} ${week.length===1?'item':'items'}</summary>${week.map(t=>`<button class="later" data-action="editTask" data-id="${t.id}">${esc(t.title)}<small>${dateLabel(t.when.slice(0,10))} · ${t.when.slice(11)}${t.end?' – '+t.end:''} · ${esc([t.number,t.room,t.attendance].filter(Boolean).join(' · ')||t.kind)}</small></button>`).join('')}</details>`;
 }
 function courseTracker(){
   const tasks=byDate(),courses=new Map(),now=localMinute(new Date());

@@ -20,7 +20,7 @@ function yearPlan(year){
   ];
   const phase=n===1?3:year===1?0:year===n?3:year===n-1&&n>3?2:1;
   let [label,aim,titles]=phases[phase];
-  if(n===1){label='Accelerated plan';titles=['Choose a '+role+' posting and identify one skill to practice.','Document a '+skill+' project and run a Blind Panel review.',titles[2]];}
+  if(n===1){label='Accelerated plan';titles=['Choose a posting for '+role+' and identify one skill to practice.','Document a project using '+skill+' and run a Blind Panel review.',titles[2]];}
   if(n===3&&year===2)titles[1]='Apply for a placement and seek feedback on your portfolio.';
   if(n>4&&phase===1){
     const options=['Build a small prototype','Compare two approaches','Collaborate on a team project','Present your findings','Run a case study','Publish a short research note','Mentor a classmate','Collect and evaluate feedback','Revise your project'];
@@ -104,7 +104,7 @@ async function suggestRoad(brief){
     if(ref!==roadRequest)return;
     const {role,topic,skill}=priorities();
     yearTips=Array.from({length:years},(_,i)=>({year:first+i,title:(!i&&topic?'Explain '+topic+' from memory and check it against your notes.':
-      i===years-1?'Record a two-minute project story for a '+role+' interview.':'Build year '+(first+i)+' portfolio evidence for '+skill+' and ask a mentor for feedback.').slice(0,240)}));
+      i===years-1?'Record a two-minute project story for your '+role+' interview.':'Build year '+(first+i)+' portfolio evidence for '+skill+' and ask a mentor for feedback.').slice(0,240)}));
     roadNotice='Built-in suggestions · Live TOBULUS is unavailable.';
   }finally{
     if(roadRequest===ref){roadRequest=null;if(route==='roadmap')render();}
@@ -153,7 +153,7 @@ function roadAction(action,button){
     case 'milestoneStudy':openStudy(m.title);break;
     case 'milestoneEdit':case 'milestoneNew':
       modal(m?'Edit milestone':'New milestone',`<form class="data-form stack" id="milestone-form" data-index="${index??''}">
-        <label>Year ${activeYear}<textarea name="title" maxlength="240" rows="4" required>${esc(m?.title||'')}</textarea></label>
+        <label>Milestone title · Year ${activeYear}<textarea name="title" maxlength="240" rows="4" required>${esc(m?.title||'')}</textarea></label>
         <p class="error" role="alert" hidden></p><button class="primary">Save milestone</button>
         ${m&&profile.work.milestones.some(x=>x.year===m.year&&x.key===m.key)?`<button class="remove" type="button" data-action="milestoneRemove" data-index="${index}">${m.key.startsWith('extra-')?'Remove milestone':'Restore suggestion'}</button>`:''}
       </form>`);break;

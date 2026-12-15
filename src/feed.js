@@ -94,15 +94,15 @@ function dailyResources(){
   for(const goal of goals.slice(0,2))activity('study',goal.title,'Year '+year+' · Roadmap','Set aside a study block for this milestone.',feedPlan(goal.title)+link('roadmap','Roadmap'));
   const file=w.materials[0];
   if(file)activity('study',file.name,file.course,'Read a short section, then write the key point in your own words.',link('library','Open library'));
-  else activity('study','Make a '+major+' revision sheet','Study notes','Write down a key concept, a worked example and one question for your next class.',link('library','Create notes'));
+  else activity('study','Make a revision sheet for '+major,'Study notes','Write down a key concept, a worked example and one question for your next class.',link('library','Create notes'));
   const latest=w.practice[0];
-  activity('jobs',latest?'Retry your last interview':'Practice a '+field+' interview','Interview Prep',
+  activity('jobs',latest?'Retry your last interview':'Practice your '+field+' interview','Interview Prep',
     latest?.tip||'Describe a decision in a recent project and explain how you checked the result.',link('interview','Practice'));
   activity('jobs','Show your work in one bullet','Living résumé','Name one '+major+' project, your contribution and what changed.',link('resume','Edit résumé'));
   activity('study','Check your GPA target','Grades',gradeAdvice(w.grades,gradeStats(w.grades)),link('grades','View grades'));
-  activity('admissions','Check your application evidence','Admissions','Match the requirements for a '+major+' program to your qualifications.',link('admissions','Check requirements'));
-  activity('study','Explain one idea without notes','Recall practice','Give a two-minute explanation of a '+major+' concept, then correct one gap.',`<button class="inline" data-action="feedPractice" data-topic="${esc(major)}">Practice</button>`);
-  activity('jobs','Get feedback on your résumé','Blind Panel','Check how your evidence reads to five reviewers for '+field+'.',link('panel','Review'));
+  activity('admissions','Check your application evidence','Admissions','Match the requirements for your '+major+' program to your qualifications.',link('admissions','Check requirements'));
+  activity('study','Explain one idea without notes','Recall practice','Give a two-minute explanation of one '+major+' concept, then correct one gap.',`<button class="inline" data-action="feedPractice" data-topic="${esc(major)}">Practice</button>`);
+  activity('jobs','Get feedback on your résumé','Blind Panel','Check how your evidence reads from five perspectives for '+field+'.',link('panel','Review'));
   activity('study','Find your study rhythm','Focus time','Make a short study plan for your next class and track the time you spend on it.',link('planner','Plan'));
   return items;
 }
