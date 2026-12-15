@@ -1,4 +1,4 @@
-import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite} from '../src/discovery.js';
+import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource} from '../src/discovery.js';
 import {response,settings} from './kimi.mjs';
 
 const searchCache=new Map();
@@ -89,6 +89,7 @@ function directoryGroups(page,q){
   return [...new Set(result)].slice(0,50);
 }
 function schoolResult(page,q){
+  if(expiredSource(page.title,q.kind,q.today))return false;
   if(rejectedVenue(page.url)||/conference alerts|international conference on .+ and .+ \([A-Z-]{4,}\)/i.test(page.title))return false;
   const text=page.title+' '+page.text;
   if(q.kind==='admissions'&&/\b(applications? (?:have |are )?closed|intake closed|admissions? ended|applications? (?:are )?no longer accepted)\b|已截止/i.test(text))return false;
@@ -118,13 +119,14 @@ function directAcademic(page,q){
 }
 function jobEvidence(page,q){
   const text=page.title+' '+page.text;
+  if(expiredSource(text,'jobs',q.today))return false;
   if(/\b(?:workshops?|webinars?|job fairs?|career fairs?|salary survey|interview questions|training courses?)\b/i.test(page.title)&&
     !/\b(?:vacancy|open position|recruiting|hiring)\b/i.test(page.title))return false;
   if(/\b(no longer (?:available|accepting)|applications? (?:are |have )?closed|position (?:has been )?filled|posting (?:has )?expired|this job is closed|vacancy (?:is )?closed)\b|招聘已结束|已截止|停止招聘/i.test(text))return false;
   if(/(?:^\s*\d+\+?\s.*\bjobs\b|\b(?:jobs in|top \d+|job search results|resume examples|salary guide|internships in)\b)/i.test(page.title))return false;
   if(/\/(?:jobs\/search|search|jobsearch)(?:\/|$)/i.test(new URL(page.url).pathname))return false;
   const dates=extractSourceDates(text);
-  if(dates.some(d=>(d.closing||d.start)&&d.date<q.today))return false;
+  if(dates.some(d=>d.date<q.today))return false;
   return true;
 }
 function jobRank(card,q){
@@ -162,7 +164,7 @@ function assembleCards(entries,sources,q){
     const page=sources[entry.sourceId-1];
     if(!page)continue;
     const name=cleanSource(entry.name,140),description=cleanSource(entry.description,240)||cleanSource(page.text,180);
-    if(!name||!description)continue;
+    if(!name||!description||expiredSource(name+' '+description,q.kind,q.today))continue;
     const key=sourceTitleKey(name),urlKey=sourceURLKey(page.url);
     if(seen.has(key)||jobs&&links.has(urlKey))continue;
     let time=cleanSource(entry.time,100);

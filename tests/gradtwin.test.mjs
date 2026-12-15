@@ -2030,3 +2030,15 @@ test('Author and GitHub are visible in navigation, menu, footer and About',async
   click(ui,'menu');verify(ui.modal.innerHTML);click(ui,'about');verify(ui.modal.innerHTML);
   assert.match(ui.modal.innerHTML,/About GradTwin/);
 });
+
+test('Expired and closed sources never survive search or cached Apply links',async()=>{
+  const {expiredSource}=await import('../src/discovery.js');
+  for(const label of ['Summer 2026','Dec 2025','Gallery assistant (closed)','Applications are now closed','May 2026','Apply by 2026-05-15','Expired listing','Position filled','Internship 2025'])
+    assert.equal(expiredSource(label,'jobs','2026-12-15'),true,label);
+  assert.equal(expiredSource('Summer 2027','jobs','2026-12-15'),false);
+  for(const kind of ['events','admissions','regional'])assert.equal(expiredSource('Registration closed',kind,'2026-12-15'),true);
+  const ui=await studentDesk(personas[0],q=>Response.json({mode:'live',cards:[{...sampleSource(q),name:'Gallery assistant · applications closed'}]}));
+  await ui.sourceState().pending;
+  assert.ok(!ui.dailyItems().some(c=>c.title.includes('Gallery assistant')));
+  assert.equal(ui.jobCards().length,0);assert.equal(ui.programResults().length,0);
+});

@@ -1,7 +1,7 @@
 // Save only public source cards. Personal records and manual searches stay out of this cache.
 let deskSources=null;
 const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
-const sourceCacheKey='gradtwin.sources.v3';
+const sourceCacheKey='gradtwin.sources.v4';
 const sourceLifetime=30*60*1000;
 function sourceScope(){
   const {major,country,school,role,year,duration,work}=profile;
@@ -24,7 +24,7 @@ function cleanCards(data,kind){
   const today=dayKey(),seen=new Set(),links=new Set();
   return data.slice(0,60).filter(c=>{
     if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
-    if(rejectedVenue(c.url))return false;
+    if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
     if(!date&&['events','admissions','updates','regional'].includes(kind))return false;
     if(['events','groups','updates','regional'].includes(kind)&&c.type!=='news'&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(c.time)&&c.time.slice(0,16).replace(' ','T')<localMinute(new Date()))return false;
@@ -112,10 +112,14 @@ function warmSources(force=false){
   const kinds=sourceKinds.filter(kind=>{
     if(!profile.work.daily&&!['updates','regional'].includes(kind))return false;
     const state=desk.defaults[kind];
-    if(desk.day!==today)state.cards=cleanCards(state.cards,kind);
+    if(desk.day!==today){
+      state.cards=cleanCards(state.cards,kind);
+      desk.defaults[kind].limit=20;
+    }
     return force||desk.day!==today||now-(state.attempt||state.checkedAt||0)>(state.reason?120000:sourceLifetime);
   });
   if(!kinds.length)return;
+  if(desk.day!==today)captureFeed(desk);
   desk.day=today;feed.loading=true;
   const requests=kinds.map(async kind=>{
     const state=desk.defaults[kind];

@@ -51,6 +51,23 @@ function listedDate(value){
   const date=typeof value==='string'?value.match(/\b(20\d\d)-(\d\d)-(\d\d)(?=\b|T)/)?.[0]:'';
   return date&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().startsWith(date)?date:'';
 }
+// Apply the same expiry policy at discovery and when restoring public results.
+function expiredSource(text,kind,today){
+  if(/\b(?:closed (?:for applications|vacancy|job|position)|(?:applications?|registration|position|vacancy|job|listing|opportunity|intake|posting)(?:\s+\w+){0,3}\s+(?:closed|filled|expired|ended|cancelled|canceled)|no longer (?:active|open|available|accepting|taking)|deadline (?:has )?passed|sold out|registration ended)\b|已截止|已结束|已过期|停止招聘/i.test(text))return true;
+  if(!['jobs','admissions','events','regional'].includes(kind))return false;
+  const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+  const seasons={spring:5,summer:8,fall:11,autumn:11,winter:12};
+  for(const d of text.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|summer|spring|fall|autumn|winter)[\s,/-]+(20\d\d)\b/gi)){
+    const label=d[1].toLowerCase(),month=seasons[label]||months.indexOf(label.slice(0,3))+1;
+    if(d[2]+'-'+String(month).padStart(2,'0')<today.slice(0,7))return true;
+  }
+  if(kind!=='jobs')return false;
+  if(/(?:^|\s)[[(]?(?:closed|expired|filled)[\])!.,]*(?:\s*$|[ |·-])/i.test(text))return true;
+  for(const d of text.matchAll(/\b(20\d\d)\b/g)){
+    if(+d[1]<+today.slice(0,4)&&!/(?:since|established|founded|©)\s*$/i.test(text.slice(0,d.index))&&!/^[-–/](?:20)?\d{2}\b/.test(text.slice(d.index+4)))return true;
+  }
+  return [...text.matchAll(/\b20\d\d-\d\d-\d\d\b/g)].some(d=>d[0]<today);
+}
 function rejectedVenue(raw){
   return /(?:conferencealerts?|conferenceindex|internationalconferencealerts?|allconferencealert|conferenceineurope|conferenceworld|conferencefora|conferencealertz|iiter|iser|iserd|iastem|researchfora|waset|academicsera|academicsworld|theiier|conference2go|worldconferencealerts|allconferencealert|conferenceinfo|conferenceon|internationalconference)\./i.test(new URL(raw).hostname);
 }
@@ -74,4 +91,4 @@ function jobBoards(term,country,graduate){
     ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
   ].filter(Boolean);
 }
-export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite};
+export {discoveryTypes,safeSource,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,jobBoards,rejectedVenue,academicSite,expiredSource};
