@@ -24,3 +24,6 @@ export async function scanRequest(request){
     return reply({error:'Scan unavailable. Check Python 3, Poppler and Tesseract on this laptop, or paste text.'},503);
   }finally{reading=false;}
 }
+
+export const config = { runtime: "edge" };
+export default (request) => scanRequest(request);
