@@ -145,3 +145,9 @@ The illustrations, hip-hop instrumental, loading animation and fonts work offlin
 ### Check deployed results
 
 After Vercel deploys, run `python3 scripts/verify-personas.py` or `python3 scripts/verify-personas.py 390` for a phone viewport. This optional check uses PySide6 WebEngine and live provider quota. It signs in as three temporary guest students and reports rendered counts and update status. A missing source timestamp or a page with fewer than 15 items produces a nonzero exit. The offline regression suite uses simulated search responses and timetable samples in `tests/fixtures`.
+
+## Architecture
+
+
+
+
