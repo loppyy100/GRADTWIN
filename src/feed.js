@@ -60,56 +60,31 @@ function feedBody(){
   const all=Array.from({length:Math.max(...batches.map(b=>b.length))},(_,i)=>batches.map(b=>b[i]).filter(Boolean)).flat();
   const cards=feedFilter==='all'?all:groups[feedFilter];
   const sources=[feed.updates,feed.regional].filter(x=>x?.mode==='live').length;
-  const status=feed.loading?'Finding new school and regional stories…':
+  const stamp=Math.max(feed.updates?.checkedAt||0,feed.regional?.checkedAt||0);
+  const status=feed.loading&&!stamp?'Finding new school and regional stories…':
     sources===2?'Live results · Check dates with the organizer.':sources?'Only one feed returned results.':
     isFile()?'Open GradTwin online for live school and regional updates.':
     feed.day?'No live updates available. Try Refresh.':'Refresh to check for school and regional updates.';
   return `<div class="row feed-controls"><div class="feed-tabs">${[['all','All'],['study','Study'],['updates','School'],['regional','Region']].map(([k,title])=>
     `<button data-action="feedTab" data-key="${k}" aria-pressed="${feedFilter===k}">${title} <span>${k==='all'?all.length:groups[k].length}</span></button>`).join('')}</div>
-    <small role="status">${feed.loading?'<span class="spinner"></span>':''}${status}</small></div>
+    <small role="status">${feed.loading?'<span class="spinner"></span>':''}${stamp?sourceStamp({checkedAt:stamp})+' · ':''}${status}</small></div>
     <div class="bulletins">${cards.slice(0,feedLimit).join('')||(!feed.loading?'<p>No updates in this section.</p>':'')}</div>
     ${cards.length>6?`<button class="more-feed" data-action="feedMore" data-collapse="${cards.length<=feedLimit}">${cards.length>feedLimit?'Show more · '+(cards.length-feedLimit)+' left':'Show fewer'} ${icon('down',15)}</button>`:''}`;
 }
 function drawFeed(){
   if(!profile||editing||route!=='home'||!$('#feed-body'))return;
   $('#feed-body').innerHTML=feedBody();
-  $('#feed-refresh').disabled=!!feed.loading;
+  $('#feed-refresh').disabled=false;
 }
-async function loadFeed(refresh=false){
-  if(!profile||editing||route!=='home'||feed.loading)return;
-  const day=dayKey();
-  if(!refresh&&document.visibilityState!=='visible')return;
-  if(feed.today&&feed.today!==day){
-    feed={today:day};feedLimit=6;
-    drawFeed();
-  }
-  feed.today=day;
-  if(!refresh&&(!profile.work.daily||day===feed.day||isFile()))return;
-  if(isFile()){drawFeed();toast('Open GradTwin online for live search.');return;}
-  const state=feed,school=profile.school,country=profile.country,region=regionalName();
-  state.day=day;state.loading=true;drawFeed();
-  await Promise.all(['updates','regional'].map(async kind=>{
-    try{
-      const query={kind,day,country,refresh,...kind==='updates'?{school}:{topic:region}};
-      const res=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(query),signal:AbortSignal.timeout(37000)});
-      if(!res.ok)throw new Error();
-      const data=await res.json();
-      if(data.mode!=='live'||!Array.isArray(data.cards)||!data.cards.length||
-        data.cards.some(c=>!safeSource(c.url)||!['name','description','time','location'].every(k=>typeof c[k]==='string')))throw new Error();
-      state[kind]=data;
-    }catch{delete state[kind];}
-    if(state===feed)drawFeed();
-  }));
-  state.loading=false;
-  if(state===feed)drawFeed();
+function loadFeed(refresh=false){
+  return warmSources(refresh);
 }
 function saveFeed(form){
   const v=Object.fromEntries(new FormData(form));
   profile.work.region=v.region.trim().slice(0,80);
   profile.work.daily=!!v.daily;
   resetDiscovery();
-  dialog.close();resetFeed();persist();render();
+  dialog.close();resetFeed();prepareSources();warmSources();persist();render();
 }
 function feedAction(action,button){
   const {key,kind,index}=button.dataset;
@@ -123,8 +98,8 @@ function feedAction(action,button){
     case 'feedSettings':modal('Daily feed',`<form class="stack data-form" id="feed-form">
       <p>${esc(profile.school)} · ${esc(profile.country)}</p>
       <label>City or region<input name="region" maxlength="80" placeholder="${esc(regionalName()||profile.country)}" value="${esc(profile.work.region)}"></label>
-      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically look up daily news, relevant jobs and campus photos</label>
-      <p>Search uses the school or region and country with Tavily and Kimi. Keep private addresses out of this field. You can always refresh manually.</p>
+      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news and school photos</label>
+      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
     case 'feedRecall':cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
     case 'map':{const item=resultList(kind)[index];if(item)showMap(item,kind);break;}

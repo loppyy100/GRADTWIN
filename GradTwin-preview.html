@@ -3007,20 +3007,168 @@ function reviewAction(action){
 }
 
 
+// Save only public source cards. Personal records and manual searches stay out of this cache.
+let deskSources=null;
+const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
+const sourceCacheKey='gradtwin.sources.v3';
+const sourceLifetime=30*60*1000;
+function sourceScope(){
+  const {major,country,school,role,year,duration,work}=profile;
+  return JSON.stringify([major,country,school,role,year===duration,work.region].map(s=>String(s).trim().toLowerCase()));
+}
+function sourceHash(value){
+  let a=2166136261,b=5381;
+  for(const char of value){a=Math.imul(a^char.codePointAt(0),16777619);b=Math.imul(b,33)^char.codePointAt(0);}
+  return (a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+}
+function sourceQuery(kind,topic,country=profile.country){
+  const {major,school,role,year,duration}=profile;
+  const base={kind,country,day:dayKey()};
+  if(kind==='jobs')return {...base,topic:topic||role||major,major,graduate:year===duration};
+  if(kind==='regional')return {...base,topic:regionalName(),major};
+  return {...base,school,topic:topic??major,major};
+}
+function cleanCards(data,kind){
+  if(!Array.isArray(data))return [];
+  const today=dayKey(),seen=new Set();
+  return data.slice(0,60).filter(c=>{
+    if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
+    const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
+    if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
+    const key=c.name.trim().toLowerCase()+'|'+c.time;
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  }).map(({url,name,time,location,description,type})=>({url,name,time,location,description,type:typeof type==='string'?type:''}));
+}
+function savedSources(){
+  try{
+    const list=JSON.parse(localStorage.getItem(sourceCacheKey)||'[]');
+    if(Array.isArray(list))return list.filter(x=>x&&x.saved>Date.now()-3*86400000&&x.saved<=Date.now()&&x.sources);
+  }catch{}
+  return [];
+}
+function storeSources(desk){
+  const sources={};
+  for(const kind of sourceKinds){
+    const state=desk.defaults[kind];
+    if(state?.cards?.length)sources[kind]={cards:state.cards,checkedAt:state.checkedAt};
+  }
+  if(!Object.keys(sources).length)return;
+  const list=[{id:desk.id,saved:Date.now(),sources},...savedSources().filter(x=>x.id!==desk.id)].slice(0,5);
+  while(list.length){
+    try{localStorage.setItem(sourceCacheKey,JSON.stringify(list));return;}catch{list.pop();}
+  }
+}
+function sourceStamp(state){
+  if(!state?.checkedAt)return '';
+  const t=new Date(state.checkedAt);
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Saved results':'');
+}
+function sourceHint(state,kind){
+  const term=state?.topic||profile?.major||'';
+  const query=[kind==='admissions'?'university admissions scholarship':kind==='groups'?'student clubs societies':'campus events calendar',
+    state?.school||profile?.school,term,state?.country||profile?.country].filter(Boolean).join(' ');
+  const url='https://www.google.com/search?q='+encodeURIComponent(query);
+  return `<div class="tracker"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
+    <a class="inline" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Search university sites for ${esc(term||discoveryTypes[kind].label)} ↗</a></div>`;
+}
+function prepareSources(){
+  if(!profile?.work||editing)return;
+  const id=sourceHash(sourceScope());
+  if(deskSources?.id===id)return;
+  const desk=deskSources={id,defaults:{},manual:new Map(),day:dayKey()};
+  const saved=savedSources().find(x=>x.id===id)?.sources;
+  for(const kind of sourceKinds){
+    const entry=saved?.[kind],t=entry?.checkedAt;
+    const cards=Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-3*86400000?cleanCards(entry.cards,kind):[];
+    const state=desk.defaults[kind]={...sourceQuery(kind),cards,loading:false};
+    if(cards.length)Object.assign(state,{mode:'live',live:true,checkedAt:t});
+    if(kind==='admissions')admissionsState=state;
+    else if(kind==='updates'||kind==='regional')feed[kind]=state;
+    else discoveries[kind]=state;
+  }
+}
+async function requestSources(input){
+  if(isFile())return {reason:'offline'};
+  const signal=AbortSignal.timeout(46000);
+  const timeout=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+  try{
+    const data=await Promise.race([timeout,(async()=>{
+      const result=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal});
+      if(!result.ok)throw new Error();
+      return result.json();
+    })()]);
+    const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind);
+    return cards.length?{cards,mode:'live',live:true,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
+  }catch{return {reason:'unavailable'};}
+}
+function paintSource(kind,state){
+  if(editing)return;
+  if(kind==='admissions'&&state===admissionsState&&$('#program-results')){
+    $('#program-results').innerHTML=programCards();
+  }else if(state===discoveries[kind]&&((route==='career'&&kind==='jobs')||(route==='campus'&&kind===campusMode))&&$('#search-results')){
+    $('#search-results').innerHTML=searchCards(kind);
+  }
+}
+function warmSources(force=false){
+  if(!profile?.work||editing||isFile()||!window.location||!force&&(!profile.work.daily||document.visibilityState==='hidden'))return;
+  prepareSources();
+  const desk=deskSources;
+  if(desk.pending)return desk.pending;
+  const now=Date.now(),today=dayKey();
+  const kinds=sourceKinds.filter(kind=>{
+    if(!profile.work.daily&&!['updates','regional'].includes(kind))return false;
+    const state=desk.defaults[kind];
+    if(desk.day!==today)state.cards=cleanCards(state.cards,kind);
+    return force||desk.day!==today||now-(state.attempt||state.checkedAt||0)>(state.reason?120000:sourceLifetime);
+  });
+  if(!kinds.length)return;
+  desk.day=today;feed.loading=true;
+  const requests=kinds.map(async kind=>{
+    const state=desk.defaults[kind];
+    state.loading=true;state.attempt=now;
+    if(!state.cards.length)paintSource(kind,state);
+    const result=await requestSources({...sourceQuery(kind),refresh:force});
+    if(desk!==deskSources)return;
+    Object.assign(state,result,{loading:false});
+    paintSource(kind,state);
+  });
+  drawFeed();
+  desk.pending=Promise.allSettled(requests).then(()=>{
+    if(desk!==deskSources)return;
+    desk.pending=null;feed.loading=false;feed.day=today;
+    storeSources(desk);drawFeed();
+  });
+  return desk.pending;
+}
+// Search results cannot replace a student's default feed or a more recent custom query.
+function manualSource(input){
+  const desk=deskSources;
+  const key=JSON.stringify(input);
+  const existing=desk?.manual.get(key);
+  if(existing?.loading||existing?.checkedAt>Date.now()-sourceLifetime)return existing;
+  const state={...input,cards:existing?.cards||[],checkedAt:existing?.checkedAt,loading:true};
+  if(desk){
+    if(desk.manual.size>=24)desk.manual.delete(desk.manual.keys().next().value);
+    desk.manual.set(key,state);
+  }
+  state.pending=requestSources(input).then(result=>{
+    Object.assign(state,result,{loading:false});
+    if(desk===deskSources)paintSource(input.kind,state);
+  });
+  return state;
+}
+
 let campusMode='events';
 let discoveries={};
 let jobSearchDraft;
 function resetDiscovery(){
+  deskSources=null;
+  admissionsState={};
   campusMode='events';
   discoveries={};
   jobSearchDraft=undefined;
   photos=null;
-}
-function autoJobs(){
-  if(!profile.work.daily||isFile()||!window.location)return;
-  const previous=discoveries.jobs;
-  if(previous?.loading||previous&&Date.now()-previous.checkedAt<(previous.mode==='live'?1800000:60000))return;
-  searchCampus('jobs',previous?.topic||profile.role||profile.major,true);
 }
 function jobCards(){
   return discoveries.jobs?.mode==='live'?discoveries.jobs.cards:[];
@@ -3034,16 +3182,15 @@ function discoveryNote(state){
 }
 function jobResults(){
   const state=discoveries.jobs,term=state?.topic||profile.role||profile.major;
-  if(state?.loading)return `<div class="search-loading" role="status"><span class="spinner"></span>Checking current listings for ${esc(term)}…</div>`;
   const cards=jobCards();
   if(!cards.length){
     const type=profile.year===profile.duration?'graduate':'internship';
     const url='https://www.linkedin.com/jobs/search/?keywords='+encodeURIComponent(term+' '+type)+'&location='+encodeURIComponent(profile.country);
-    return `<div class="tracker"><small>${discoveryNote(state)}</small>
+    return `<div class="tracker"><small role="status">${state?.loading?'Checking current listings for '+esc(term)+'…':discoveryNote(state)}</small>
       <a class="inline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Search LinkedIn for ${esc(term)} · ${esc(profile.country)} ↗</a>
       <small>You can also paste a posting below to compare it with your résumé.</small></div>`;
   }
-  return `<div class="row search-status"><h3>Live search results</h3><small>Checked ${dateFormat(state.checkedAt,{hour:'2-digit',minute:'2-digit'})} · Confirm availability with the employer.</small></div>
+  return `<div class="row search-status"><h3>Search results</h3><small>${sourceStamp(state)} · Confirm availability with the employer.</small></div>
     <div class="job-results">${cards.map((c,index)=>`<article class="listing">
       <div><h3><a href="${esc(c.url)}" rel="noopener noreferrer" target="_blank">${esc(c.name)} ↗</a></h3>
       <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${esc(c.time==='Time not listed'?'Check deadline':c.time)}</small>
@@ -3064,7 +3211,7 @@ function discoveryForm(kind){
   return `<form class="search-form" id="discover-form" data-kind="${kind}">
     <label class="sr" for="discovery-query">Search ${discoveryTypes[kind].label}</label>
     <input type="search" id="discovery-query" value="${esc(query)}" maxlength="120" placeholder="${example}">
-    <button class="primary compact" ${discoveries[kind]?.loading?'disabled':''}>${icon('spark',17)}Search</button>
+    <button class="primary compact">${icon('spark',17)}Search</button>
   </form>`;
 }
 function eventFit(item){
@@ -3092,12 +3239,10 @@ function campusPage(){
 function searchCards(kind){
   if(kind==='jobs')return jobResults();
   const state=discoveries[kind];
-  if(state?.loading)return `<div class="search-loading" role="status"><span class="spinner"></span><div><h3>Searching for ${discoveryTypes[kind].label.toLowerCase()}…</h3>
-    <p>Finding sources and organizing names, times and locations.</p></div></div>`;
   const cards=resultList(kind);
-  if(!cards.length)return `<div class="tracker"><small>${discoveryNote(state)}</small></div>`;
-  return `<div class="row search-status"><h3>Live search results</h3>
-    <small>Check times with the organizer.</small></div>
+  if(!cards.length)return sourceHint(state,kind);
+  return `<div class="row search-status"><h3>Search results</h3>
+    <small>${sourceStamp(state)} · Check times with the organizer.</small></div>
     <div class="discovery-grid">${cards.map((item,index)=>`<section class="result-card">
       <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
       <h3>${esc(item.name)}</h3>
@@ -3108,43 +3253,17 @@ function searchCards(kind){
       ${mapButton(item,kind,index)}<button data-action="planResult" data-kind="${kind}" data-index="${index}" class="inline">${icon('plus',15)}Plan</button></div>
     </section>`).join('')}</div>`;
 }
-async function searchCampus(kind,topic='',automatic=false){
-  if(!Object.hasOwn(discoveryTypes,kind)||!profile)return;
+async function searchCampus(kind,topic='',country=profile?.country){
+  if(!['groups','events','jobs'].includes(kind)||!profile)return;
   const jobs=kind==='jobs',page=jobs?'career':'campus';
   if(!jobs)campusMode=kind;
-  const term=(topic.trim()||(jobs?profile.role||profile.major:'')).slice(0,120);
-  if(jobs&&!automatic)jobSearchDraft=term;
-  const previous=discoveries[kind];
-  if(previous?.loading && previous.topic===term){navigate(page);return;}
-  const state={topic:term,loading:true};
-  discoveries[kind]=state;
-  const input={kind,topic:term,country:profile.country,...jobs?{graduate:profile.year===profile.duration}:{school:profile.school}};
+  const term=topic.trim().slice(0,120)||(jobs?profile.role||profile.major:'');
+  if(jobs)jobSearchDraft=term;
+  const state=discoveries[kind]=manualSource(sourceQuery(kind,term,country));
   if(route!==page)navigate(page);
-  else if(automatic){
-    $('#search-results').innerHTML=jobResults();
-    $('#discover-form button').disabled=true;
-  }
   else render();
-  try{
-    if(isFile()){state.reason='offline';return;}
-    const res=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(input),signal:AbortSignal.timeout(37000)});
-    if(!res.ok)throw new Error();
-    const data=await res.json();
-    if(data.mode!=='live'||!data.cards?.length){state.reason=data.reason||'empty';return;}
-    if(!Array.isArray(data.cards)||data.cards.some(item=>!safeSource(item.url)||!item.name||
-      !['name','description','time','location'].every(k=>typeof item[k]==='string')))throw new Error();
-    Object.assign(state,{mode:'live',cards:data.cards});
-  }catch{state.reason='unavailable';}
-  finally{
-    state.loading=false;state.checkedAt=Date.now();
-    if(profile&&!editing&&route===page&&discoveries[kind]===state&&(jobs||campusMode===kind)){
-      const results=$('#search-results');
-      if(results)results.innerHTML=searchCards(kind);
-      const submit=$('#discover-form button');
-      if(submit)submit.disabled=false;
-    }
-  }
+  paintSource(kind,state);
+  return state.pending;
 }
 function planResult(kind,index){
   const card=resultList(kind)[index];
@@ -3963,9 +4082,8 @@ const applicationList=()=>(profile?.work||draft.work)?.applications||[];
 const programResults=()=>admissionsState.cards||[];
 function programCards(){
   const state=admissionsState;
-  if(state.loading)return '<p role="status">Looking for university and scholarship pages…</p>';
-  if(!state.live)return `<p class="reading-note">${discoveryNote(state)} You can shortlist a university page with Add link.</p>`;
-  return `<div class="inset"><h3>Program leads</h3>
+  if(!programResults().length)return sourceHint(state,'admissions');
+  return `<div class="inset"><h3>Program leads</h3><small>${sourceStamp(state)}</small>
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
     ${programResults().map((c,i)=>`<div class="tracker">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
@@ -3988,7 +4106,7 @@ function admissionsPage(){
     <form class="data-form stack" id="admissions-form"><label>Subject, degree or scholarship<input name="topic" maxlength="120" required value="${esc(admissionsState.topic??profile?.major??'')}" placeholder="Computer science · BSc · 2027"></label>
     <label>Destination or university<input name="country" maxlength="96" value="${esc(admissionsState.country??profile?.country??'')}" placeholder="Country or school"></label>
     <small class="reading-note">Search shares these fields with Tavily and Kimi.</small>
-    <button class="primary" ${admissionsState.loading?'disabled':''}>Search programs</button></form>
+    <button class="primary">Search programs</button></form>
     <div id="program-results" aria-live="polite">${programCards()}</div></section>
     <div class="stack"><section class="card" id="shortlist">${applicationTracker()}</section>
     <section class="card"><h2>Check requirements</h2>
@@ -3999,24 +4117,11 @@ function admissionsPage(){
     <button class="secondary">${isFile()?'Compare terms offline':'Compare with TOBULUS'}</button><div id="comparison" aria-live="polite"></div></form></section></div></div>`;
 }
 async function findPrograms(form){
-  const state=admissionsState={topic:form.elements.topic.value.trim(),country:form.elements.country.value.trim(),loading:true};
-  const refresh=()=>{
-    if(state!==admissionsState||!$('#program-results'))return;
-    $('#program-results').innerHTML=programCards();
-    $('#admissions-form button').disabled=state.loading;
-  };
-  refresh();
-  try{
-    if(!isFile()&&state.topic){
-      const res=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({kind:'admissions',topic:state.topic,country:state.country}),signal:AbortSignal.timeout(37000)});
-      const result=await res.json();
-      if(result.mode==='live'&&result.cards?.length&&result.cards.every(c=>c.name&&safeSource(c.url))){
-        state.live=true;state.cards=result.cards;
-      }else state.reason=result.reason||'empty';
-    }
-  }catch{state.reason='unavailable';}
-  finally{state.loading=false;refresh();}
+  const topic=form.elements.topic.value.trim(),country=form.elements.country.value.trim();
+  if(!topic)return;
+  admissionsState=manualSource({kind:'admissions',topic,country,day:dayKey()});
+  paintSource('admissions',admissionsState);
+  return admissionsState.pending;
 }
 function localChecklist(criteria,notes){
   const checks=[['Transcript',/transcript|成绩单/i],['Degree',/degree|bachelor|master|学位/i],['Grades',/\bgpa\b|grades?|绩点/i],
@@ -4565,56 +4670,31 @@ function feedBody(){
   const all=Array.from({length:Math.max(...batches.map(b=>b.length))},(_,i)=>batches.map(b=>b[i]).filter(Boolean)).flat();
   const cards=feedFilter==='all'?all:groups[feedFilter];
   const sources=[feed.updates,feed.regional].filter(x=>x?.mode==='live').length;
-  const status=feed.loading?'Finding new school and regional stories…':
+  const stamp=Math.max(feed.updates?.checkedAt||0,feed.regional?.checkedAt||0);
+  const status=feed.loading&&!stamp?'Finding new school and regional stories…':
     sources===2?'Live results · Check dates with the organizer.':sources?'Only one feed returned results.':
     isFile()?'Open GradTwin online for live school and regional updates.':
     feed.day?'No live updates available. Try Refresh.':'Refresh to check for school and regional updates.';
   return `<div class="row feed-controls"><div class="feed-tabs">${[['all','All'],['study','Study'],['updates','School'],['regional','Region']].map(([k,title])=>
     `<button data-action="feedTab" data-key="${k}" aria-pressed="${feedFilter===k}">${title} <span>${k==='all'?all.length:groups[k].length}</span></button>`).join('')}</div>
-    <small role="status">${feed.loading?'<span class="spinner"></span>':''}${status}</small></div>
+    <small role="status">${feed.loading?'<span class="spinner"></span>':''}${stamp?sourceStamp({checkedAt:stamp})+' · ':''}${status}</small></div>
     <div class="bulletins">${cards.slice(0,feedLimit).join('')||(!feed.loading?'<p>No updates in this section.</p>':'')}</div>
     ${cards.length>6?`<button class="more-feed" data-action="feedMore" data-collapse="${cards.length<=feedLimit}">${cards.length>feedLimit?'Show more · '+(cards.length-feedLimit)+' left':'Show fewer'} ${icon('down',15)}</button>`:''}`;
 }
 function drawFeed(){
   if(!profile||editing||route!=='home'||!$('#feed-body'))return;
   $('#feed-body').innerHTML=feedBody();
-  $('#feed-refresh').disabled=!!feed.loading;
+  $('#feed-refresh').disabled=false;
 }
-async function loadFeed(refresh=false){
-  if(!profile||editing||route!=='home'||feed.loading)return;
-  const day=dayKey();
-  if(!refresh&&document.visibilityState!=='visible')return;
-  if(feed.today&&feed.today!==day){
-    feed={today:day};feedLimit=6;
-    drawFeed();
-  }
-  feed.today=day;
-  if(!refresh&&(!profile.work.daily||day===feed.day||isFile()))return;
-  if(isFile()){drawFeed();toast('Open GradTwin online for live search.');return;}
-  const state=feed,school=profile.school,country=profile.country,region=regionalName();
-  state.day=day;state.loading=true;drawFeed();
-  await Promise.all(['updates','regional'].map(async kind=>{
-    try{
-      const query={kind,day,country,refresh,...kind==='updates'?{school}:{topic:region}};
-      const res=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(query),signal:AbortSignal.timeout(37000)});
-      if(!res.ok)throw new Error();
-      const data=await res.json();
-      if(data.mode!=='live'||!Array.isArray(data.cards)||!data.cards.length||
-        data.cards.some(c=>!safeSource(c.url)||!['name','description','time','location'].every(k=>typeof c[k]==='string')))throw new Error();
-      state[kind]=data;
-    }catch{delete state[kind];}
-    if(state===feed)drawFeed();
-  }));
-  state.loading=false;
-  if(state===feed)drawFeed();
+function loadFeed(refresh=false){
+  return warmSources(refresh);
 }
 function saveFeed(form){
   const v=Object.fromEntries(new FormData(form));
   profile.work.region=v.region.trim().slice(0,80);
   profile.work.daily=!!v.daily;
   resetDiscovery();
-  dialog.close();resetFeed();persist();render();
+  dialog.close();resetFeed();prepareSources();warmSources();persist();render();
 }
 function feedAction(action,button){
   const {key,kind,index}=button.dataset;
@@ -4628,8 +4708,8 @@ function feedAction(action,button){
     case 'feedSettings':modal('Daily feed',`<form class="stack data-form" id="feed-form">
       <p>${esc(profile.school)} · ${esc(profile.country)}</p>
       <label>City or region<input name="region" maxlength="80" placeholder="${esc(regionalName()||profile.country)}" value="${esc(profile.work.region)}"></label>
-      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically look up daily news, relevant jobs and campus photos</label>
-      <p>Search uses the school or region and country with Tavily and Kimi. Keep private addresses out of this field. You can always refresh manually.</p>
+      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news and school photos</label>
+      <p>Tavily and Kimi receive the relevant school, region, major, role and country. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
     case 'feedRecall':cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
     case 'map':{const item=resultList(kind)[index];if(item)showMap(item,kind);break;}
@@ -5772,6 +5852,8 @@ function dashboard(){
   editing=false;
   deskMinute=localMinute(new Date());
   profile.work??=newWork();
+  prepareSources();
+  warmSources();
   if(!editing&&!showAnswer)cardNumber=cardQueue(currentDeck()[2],profile.work.recalls)[0]?.i??0;
   pathOpen=profile.work.showPath??(sampleMode&&!window.matchMedia?.('(max-width:775px)').matches);
   navigate(currentRoute(),true);
@@ -5829,7 +5911,6 @@ function render(){
   applyTheme();
   if(tourStep<0){
     if(route==='home')loadFeed();
-    if(route==='career')autoJobs();
     if(route==='campus')loadCampusPhotos();
   }
   $('.desk-nav [aria-current]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -6315,7 +6396,7 @@ function pageAction(action,button){
   switch(action){
     case 'sample':sampleWorkspace();break;
     case 'foldPath':foldPath(button);break;
-    case 'search':searchCampus(button.dataset.kind,discoveries[button.dataset.kind]?.topic||'');break;
+    case 'search':campusMode=button.dataset.kind;render();break;
     case 'fieldSearch':searchCampus(campusMode,profile.major);break;
     case 'planResult':planResult(button.dataset.kind,index);break;
     case 'menu':modal('Menu',`<nav class="page-menu" aria-label="More pages">${navItem('twin')}${groupedLinks(true)}</nav>`);break;
@@ -6744,7 +6825,7 @@ function info(type) {
   const location = local?'This demo stores a saved profile only in this browser, encrypted with your password. A guest profile disappears when you close or reload this page.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
-    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With daily updates on, Home checks your school or region, Career Radar looks up your target role or major and country, and Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
+    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached in this browser for up to three days. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
     <button type="button" class="primary" data-action="close">Got it</button>`);
 }
 

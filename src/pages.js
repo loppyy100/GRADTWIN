@@ -118,6 +118,8 @@ function dashboard(){
   editing=false;
   deskMinute=localMinute(new Date());
   profile.work??=newWork();
+  prepareSources();
+  warmSources();
   if(!editing&&!showAnswer)cardNumber=cardQueue(currentDeck()[2],profile.work.recalls)[0]?.i??0;
   pathOpen=profile.work.showPath??(sampleMode&&!window.matchMedia?.('(max-width:775px)').matches);
   navigate(currentRoute(),true);
@@ -175,7 +177,6 @@ function render(){
   applyTheme();
   if(tourStep<0){
     if(route==='home')loadFeed();
-    if(route==='career')autoJobs();
     if(route==='campus')loadCampusPhotos();
   }
   $('.desk-nav [aria-current]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -661,7 +662,7 @@ function pageAction(action,button){
   switch(action){
     case 'sample':sampleWorkspace();break;
     case 'foldPath':foldPath(button);break;
-    case 'search':searchCampus(button.dataset.kind,discoveries[button.dataset.kind]?.topic||'');break;
+    case 'search':campusMode=button.dataset.kind;render();break;
     case 'fieldSearch':searchCampus(campusMode,profile.major);break;
     case 'planResult':planResult(button.dataset.kind,index);break;
     case 'menu':modal('Menu',`<nav class="page-menu" aria-label="More pages">${navItem('twin')}${groupedLinks(true)}</nav>`);break;

@@ -18,7 +18,7 @@ const shell = read('src/shell.html')
   .replace('__LICENSE__',()=>['assets/Adwaita-LICENSE.txt','assets/GrapeNuts-OFL.txt','vendor/pdfjs/LICENSE',cmapDir+'LICENSE'].map(read).join('\n'));
 const html = local => shell.replace('__JS__',()=>[
   '"use strict";','const local = '+local+';',model,local?read('src/device.js'):'',
-  read('src/icons.js'),read('src/beats.js'),read('src/room.js'),read('src/study.js'),read('src/search.js'),
+  read('src/icons.js'),read('src/beats.js'),read('src/room.js'),read('src/study.js'),read('src/preload.js'),read('src/search.js'),
   read('src/progress.js'),read('src/desk.js'),read('src/campus.js'),read('src/timetable.js').replace('__PDF_WORKER__',()=>pdfWorker),
   read('src/today.js'),read('src/admissions.js'),read('src/career.js'),
   read('src/path.js'),read('src/grades.js'),read('src/feed.js'),read('src/mode.js'),read('src/roadmap.js'),read('src/interview.js'),read('src/library.js').replace('__READING__',()=>asset('assets/overfitting.pdf')),read('src/mail.js'),read('src/pages.js'),read('src/paper.js'),read('src/app.js')

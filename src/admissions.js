@@ -5,9 +5,8 @@ const applicationList=()=>(profile?.work||draft.work)?.applications||[];
 const programResults=()=>admissionsState.cards||[];
 function programCards(){
   const state=admissionsState;
-  if(state.loading)return '<p role="status">Looking for university and scholarship pages…</p>';
-  if(!state.live)return `<p class="reading-note">${discoveryNote(state)} You can shortlist a university page with Add link.</p>`;
-  return `<div class="inset"><h3>Program leads</h3>
+  if(!programResults().length)return sourceHint(state,'admissions');
+  return `<div class="inset"><h3>Program leads</h3><small>${sourceStamp(state)}</small>
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
     ${programResults().map((c,i)=>`<div class="tracker">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
@@ -30,7 +29,7 @@ function admissionsPage(){
     <form class="data-form stack" id="admissions-form"><label>Subject, degree or scholarship<input name="topic" maxlength="120" required value="${esc(admissionsState.topic??profile?.major??'')}" placeholder="Computer science · BSc · 2027"></label>
     <label>Destination or university<input name="country" maxlength="96" value="${esc(admissionsState.country??profile?.country??'')}" placeholder="Country or school"></label>
     <small class="reading-note">Search shares these fields with Tavily and Kimi.</small>
-    <button class="primary" ${admissionsState.loading?'disabled':''}>Search programs</button></form>
+    <button class="primary">Search programs</button></form>
     <div id="program-results" aria-live="polite">${programCards()}</div></section>
     <div class="stack"><section class="card" id="shortlist">${applicationTracker()}</section>
     <section class="card"><h2>Check requirements</h2>
@@ -41,24 +40,11 @@ function admissionsPage(){
     <button class="secondary">${isFile()?'Compare terms offline':'Compare with TOBULUS'}</button><div id="comparison" aria-live="polite"></div></form></section></div></div>`;
 }
 async function findPrograms(form){
-  const state=admissionsState={topic:form.elements.topic.value.trim(),country:form.elements.country.value.trim(),loading:true};
-  const refresh=()=>{
-    if(state!==admissionsState||!$('#program-results'))return;
-    $('#program-results').innerHTML=programCards();
-    $('#admissions-form button').disabled=state.loading;
-  };
-  refresh();
-  try{
-    if(!isFile()&&state.topic){
-      const res=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({kind:'admissions',topic:state.topic,country:state.country}),signal:AbortSignal.timeout(37000)});
-      const result=await res.json();
-      if(result.mode==='live'&&result.cards?.length&&result.cards.every(c=>c.name&&safeSource(c.url))){
-        state.live=true;state.cards=result.cards;
-      }else state.reason=result.reason||'empty';
-    }
-  }catch{state.reason='unavailable';}
-  finally{state.loading=false;refresh();}
+  const topic=form.elements.topic.value.trim(),country=form.elements.country.value.trim();
+  if(!topic)return;
+  admissionsState=manualSource({kind:'admissions',topic,country,day:dayKey()});
+  paintSource('admissions',admissionsState);
+  return admissionsState.pending;
 }
 function localChecklist(criteria,notes){
   const checks=[['Transcript',/transcript|成绩单/i],['Degree',/degree|bachelor|master|学位/i],['Grades',/\bgpa\b|grades?|绩点/i],

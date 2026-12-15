@@ -121,7 +121,7 @@ function uiContext(webFetch,location,preview=false,AudioContext){
     setTimeout:fn=>{queueMicrotask(fn);},clearTimeout(){}};
   return runInNewContext(scriptContent(source(preview?'GradTwin-preview.html':'GradTwin.html')).replace(/boot\(\);\s*$/,'')+
     '\n;({boot,events,navigate,room,loadFeed,showMap,tabbyPose,forecast,yearPlan,simulate:()=>scenario,interview:()=>practice,readFile:getMaterial,useFile,submitHomework,mailFiles,gmailMessage,reviewLetter,doc:document,win:window,tickSession,toggleRadio,submitChat,runPanel,searchCampus,sampleWorkspace,importProfile,store:localStorage,pageAction,saveTask,saveResume,rememberForm,profile:()=>profile,persisted:()=>saving,showStep,savePrompt,signIn,finish,storeLocal,unlock,clearProfile,'+
-    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos})',ctx);
+    'guestMode(){guest=true},setDraft(input){draft=input},modal:dialog,el:$,body:content,tour:()=>tourStep,jobCards,studyStats,commonsPhotos,sourceState:()=>deskSources,sourceCacheKey,programResults,resultList})',ctx);
 }
 
 test('Setup, optional guest path, and dashboard render the entered details',async()=>{
@@ -837,11 +837,11 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
   ui.sampleWorkspace();
   assert.match(ui.el('#feed-body').innerHTML,/Finding new/);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(calls.length,2);
-  assert.doesNotMatch(JSON.stringify(calls),/Alex|Overfitting|Artificial Intelligence|subjects|grades|Machine learning/);
-  assert.equal(calls[0].school,'Harbin Institute of Technology');
-  assert.equal(calls[1].school,undefined);
-  assert.equal(calls[1].topic,'Harbin');
+  assert.deepEqual(calls.map(c=>c.kind).sort(),['admissions','events','groups','jobs','regional','updates']);
+  assert.doesNotMatch(JSON.stringify(calls),/Alex|Overfitting|subjects|grades|Machine learning/);
+  assert.equal(calls.find(c=>c.kind==='updates').school,'Harbin Institute of Technology');
+  assert.equal(calls.find(c=>c.kind==='regional').school,undefined);
+  assert.equal(calls.find(c=>c.kind==='regional').topic,'Harbin');
   assert.match(ui.el('#feed-body').innerHTML,/AI Workshop/);
   assert.match(ui.el('#feed-body').innerHTML,/Only one feed returned results/);
   assert.doesNotMatch(ui.el('#feed-body').innerHTML,/Heilongjiang Provincial Museum/);
@@ -854,12 +854,12 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
   assert.equal(ui.el('#task-form [name=time]').value,'16:10');
   click(ui,'close');
   ui.navigate('grades');ui.navigate('home');await ui.loadFeed();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,6);
   click(ui,'feedSettings');submitPanel(ui,'feed-form',{region:'New City'});
   await ui.loadFeed();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,6);
   await ui.loadFeed(true);
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,8);
   assert.equal(calls.at(-1).topic,'New City');
 });
 test('Maps use an offline locator for known landmarks and query other public venues only on demand',async()=>{
@@ -876,6 +876,7 @@ test('Maps use an offline locator for known landmarks and query other public ven
   const calls=[];
   const live=uiContext(async path=>{
     if(path==='/api/kimi')return Response.json({configured:true});
+    if(path==='/api/discover')return Response.json({mode:'unavailable',cards:[]});
     calls.push(path);
     return Response.json({features:[{geometry:{type:'Point',coordinates:[-0.2,5.6]},properties:{name:'Main Library',city:'Accra'}}]});
   },new URL(local+'/campus'));
@@ -1294,10 +1295,10 @@ test('Career Radar loads postings on arrival, keeps the draft separate and never
     return new Response('{}');
   },new URL(local+'/home'));
   await ui.boot();ui.sampleWorkspace();ui.navigate('career');
-  assert.match(ui.el('#search-results').innerHTML,/Checking current listings/);
+  assert.match(ui.body.innerHTML,/Checking current listings/);
   assert.doesNotMatch(ui.body.innerHTML,/Saved postings|jobs\.apple\.com/);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(searches,[{kind:'jobs',country:'China',topic:'Algorithm engineer',graduate:false}]);
+  assert.deepEqual(searches,[{kind:'jobs',country:'China',topic:'Algorithm engineer',major:'Artificial Intelligence',graduate:false,refresh:false,day:logic.dayKey()}]);
   assert.match(ui.el('#search-results').innerHTML,/Example · AI intern/);
   const saved=structuredClone(ui.profile());
   ui.el('#discovery-query').value='Algorithms for graphics';
@@ -1306,8 +1307,9 @@ test('Career Radar loads postings on arrival, keeps the draft separate and never
   assert.deepEqual(structuredClone(ui.profile()),saved);
   assert.equal(ui.el('#discovery-query').value,'Algorithms for graphics');
   ui.navigate('resume');ui.navigate('career');assert.equal(searches.length,1);
-  ui.navigate('home');ui.sampleWorkspace();Object.assign(ui.profile(),{country:'Ghana',role:'',major:'Architecture'});
-  ui.profile().work.daily=false;ui.navigate('career');
+  click(ui,'out');click(ui,'confirmGuestEnd');
+  ui.setDraft({...student,country:'Ghana',role:'',major:'Architecture',work:{...logic.newWork(),daily:false,tourSeen:true}});
+  ui.guestMode();await ui.finish();ui.navigate('career');
   assert.match(ui.body.innerHTML,/Search LinkedIn for Architecture · Ghana/);
   assert.doesNotMatch(ui.body.innerHTML,/jobs\.apple\.com/);assert.equal(searches.length,1);
 });
@@ -1656,4 +1658,50 @@ test('Direct navigation and fresh page loads select the requested screen after o
       assert.match(ui.body.innerHTML,{planner:/Import timetable PDF/,twin:/Ask about a lecture/,home:/Today’s plan/}[key]);
     }
   }
+});
+
+const personas=[
+  {major:'Fine Art',country:'Bahamas',role:'Artist',school:'University of The Bahamas'},
+  {major:'Computer Science',country:'China',role:'Software developer',school:'Harbin Institute of Technology'},
+  {major:'Nursing',country:'Nigeria',role:'Nurse',school:'University of Lagos'}
+];
+async function studentDesk(person,transport,cache){
+  const ui=uiContext((path,init)=>path==='/api/discover'?transport(JSON.parse(init.body)):Response.json({configured:false}),new URL(site+'/home'));
+  if(cache)ui.store.setItem(ui.sourceCacheKey,cache);
+  await ui.boot();ui.guestMode();
+  ui.setDraft({...student,...person,work:{...logic.newWork(),tourSeen:true}});
+  await ui.finish();
+  return ui;
+}
+const sampleSource=(query,i=1)=>({...cardExample,name:query.major+' '+query.kind+' '+i,location:query.country,
+  time:logic.shiftDay(logic.dayKey(),i),url:'https://example.edu/'+query.kind+'/'+i});
+test('Automatic source preload hydrates six scoped caches and protects them against stale searches and profile switches',async()=>{
+  let cache;
+  for(const person of personas){
+    const calls=[];
+    const ui=await studentDesk(person,async q=>{
+      calls.push(q);return Response.json({mode:'live',cards:[sampleSource(q)]});
+    },cache);
+    await ui.sourceState().pending;
+    assert.equal(calls.length,6);
+    assert.ok(calls.every(q=>q.country===person.country&&q.major===person.major));
+    assert.doesNotMatch(JSON.stringify(calls),/Student Example|messages|grades|projects|skills|age"/);
+    assert.equal(ui.jobCards()[0].location,person.country);
+    assert.equal(ui.programResults()[0].location,person.country);
+    for(const k of ['events','groups','updates','regional'])assert.equal(ui.resultList(k)[0].location,person.country);
+    cache=ui.store.getItem(ui.sourceCacheKey);
+    assert.ok(cache);assert.doesNotMatch(cache,/Student Example|work"|messages|skills"/);
+    const cached=await studentDesk(person,()=>assert.fail('fresh results should not refetch'),cache);
+    for(const route of ['career','admissions','campus','home']){
+      cached.navigate(route);
+      assert.match(cached.body.innerHTML,/Updated \d\d:\d\d/);
+    }
+    const old=JSON.parse(cache);
+    for(const s of Object.values(old[0].sources))s.checkedAt-=3600000;
+    const offline=await studentDesk(person,async()=>{throw Error('fixture outage')},JSON.stringify(old));
+    await offline.sourceState().pending;
+    assert.equal(offline.jobCards()[0].location,person.country);
+    offline.navigate('career');assert.match(offline.body.innerHTML,/Saved results/);
+  }
+  assert.equal(JSON.parse(cache).length,3);
 });

@@ -1,0 +1,151 @@
+// Save only public source cards. Personal records and manual searches stay out of this cache.
+let deskSources=null;
+const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
+const sourceCacheKey='gradtwin.sources.v3';
+const sourceLifetime=30*60*1000;
+function sourceScope(){
+  const {major,country,school,role,year,duration,work}=profile;
+  return JSON.stringify([major,country,school,role,year===duration,work.region].map(s=>String(s).trim().toLowerCase()));
+}
+function sourceHash(value){
+  let a=2166136261,b=5381;
+  for(const char of value){a=Math.imul(a^char.codePointAt(0),16777619);b=Math.imul(b,33)^char.codePointAt(0);}
+  return (a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+}
+function sourceQuery(kind,topic,country=profile.country){
+  const {major,school,role,year,duration}=profile;
+  const base={kind,country,day:dayKey()};
+  if(kind==='jobs')return {...base,topic:topic||role||major,major,graduate:year===duration};
+  if(kind==='regional')return {...base,topic:regionalName(),major};
+  return {...base,school,topic:topic??major,major};
+}
+function cleanCards(data,kind){
+  if(!Array.isArray(data))return [];
+  const today=dayKey(),seen=new Set();
+  return data.slice(0,60).filter(c=>{
+    if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
+    const date=c.time.match(/^\d{4}-\d\d-\d\d/)?.[0];
+    if(date&&(shiftDay(date,0)!==date||(c.type==='news'?date>today||date<shiftDay(today,-30):date<today)))return false;
+    const key=c.name.trim().toLowerCase()+'|'+c.time;
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  }).map(({url,name,time,location,description,type})=>({url,name,time,location,description,type:typeof type==='string'?type:''}));
+}
+function savedSources(){
+  try{
+    const list=JSON.parse(localStorage.getItem(sourceCacheKey)||'[]');
+    if(Array.isArray(list))return list.filter(x=>x&&x.saved>Date.now()-3*86400000&&x.saved<=Date.now()&&x.sources);
+  }catch{}
+  return [];
+}
+function storeSources(desk){
+  const sources={};
+  for(const kind of sourceKinds){
+    const state=desk.defaults[kind];
+    if(state?.cards?.length)sources[kind]={cards:state.cards,checkedAt:state.checkedAt};
+  }
+  if(!Object.keys(sources).length)return;
+  const list=[{id:desk.id,saved:Date.now(),sources},...savedSources().filter(x=>x.id!==desk.id)].slice(0,5);
+  while(list.length){
+    try{localStorage.setItem(sourceCacheKey,JSON.stringify(list));return;}catch{list.pop();}
+  }
+}
+function sourceStamp(state){
+  if(!state?.checkedAt)return '';
+  const t=new Date(state.checkedAt);
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Saved results':'');
+}
+function sourceHint(state,kind){
+  const term=state?.topic||profile?.major||'';
+  const query=[kind==='admissions'?'university admissions scholarship':kind==='groups'?'student clubs societies':'campus events calendar',
+    state?.school||profile?.school,term,state?.country||profile?.country].filter(Boolean).join(' ');
+  const url='https://www.google.com/search?q='+encodeURIComponent(query);
+  return `<div class="tracker"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':discoveryNote(state)}</small>
+    <a class="inline" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Search university sites for ${esc(term||discoveryTypes[kind].label)} ↗</a></div>`;
+}
+function prepareSources(){
+  if(!profile?.work||editing)return;
+  const id=sourceHash(sourceScope());
+  if(deskSources?.id===id)return;
+  const desk=deskSources={id,defaults:{},manual:new Map(),day:dayKey()};
+  const saved=savedSources().find(x=>x.id===id)?.sources;
+  for(const kind of sourceKinds){
+    const entry=saved?.[kind],t=entry?.checkedAt;
+    const cards=Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-3*86400000?cleanCards(entry.cards,kind):[];
+    const state=desk.defaults[kind]={...sourceQuery(kind),cards,loading:false};
+    if(cards.length)Object.assign(state,{mode:'live',live:true,checkedAt:t});
+    if(kind==='admissions')admissionsState=state;
+    else if(kind==='updates'||kind==='regional')feed[kind]=state;
+    else discoveries[kind]=state;
+  }
+}
+async function requestSources(input){
+  if(isFile())return {reason:'offline'};
+  const signal=AbortSignal.timeout(46000);
+  const timeout=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+  try{
+    const data=await Promise.race([timeout,(async()=>{
+      const result=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal});
+      if(!result.ok)throw new Error();
+      return result.json();
+    })()]);
+    const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind);
+    return cards.length?{cards,mode:'live',live:true,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
+  }catch{return {reason:'unavailable'};}
+}
+function paintSource(kind,state){
+  if(editing)return;
+  if(kind==='admissions'&&state===admissionsState&&$('#program-results')){
+    $('#program-results').innerHTML=programCards();
+  }else if(state===discoveries[kind]&&((route==='career'&&kind==='jobs')||(route==='campus'&&kind===campusMode))&&$('#search-results')){
+    $('#search-results').innerHTML=searchCards(kind);
+  }
+}
+function warmSources(force=false){
+  if(!profile?.work||editing||isFile()||!window.location||!force&&(!profile.work.daily||document.visibilityState==='hidden'))return;
+  prepareSources();
+  const desk=deskSources;
+  if(desk.pending)return desk.pending;
+  const now=Date.now(),today=dayKey();
+  const kinds=sourceKinds.filter(kind=>{
+    if(!profile.work.daily&&!['updates','regional'].includes(kind))return false;
+    const state=desk.defaults[kind];
+    if(desk.day!==today)state.cards=cleanCards(state.cards,kind);
+    return force||desk.day!==today||now-(state.attempt||state.checkedAt||0)>(state.reason?120000:sourceLifetime);
+  });
+  if(!kinds.length)return;
+  desk.day=today;feed.loading=true;
+  const requests=kinds.map(async kind=>{
+    const state=desk.defaults[kind];
+    state.loading=true;state.attempt=now;
+    if(!state.cards.length)paintSource(kind,state);
+    const result=await requestSources({...sourceQuery(kind),refresh:force});
+    if(desk!==deskSources)return;
+    Object.assign(state,result,{loading:false});
+    paintSource(kind,state);
+  });
+  drawFeed();
+  desk.pending=Promise.allSettled(requests).then(()=>{
+    if(desk!==deskSources)return;
+    desk.pending=null;feed.loading=false;feed.day=today;
+    storeSources(desk);drawFeed();
+  });
+  return desk.pending;
+}
+// Search results cannot replace a student's default feed or a more recent custom query.
+function manualSource(input){
+  const desk=deskSources;
+  const key=JSON.stringify(input);
+  const existing=desk?.manual.get(key);
+  if(existing?.loading||existing?.checkedAt>Date.now()-sourceLifetime)return existing;
+  const state={...input,cards:existing?.cards||[],checkedAt:existing?.checkedAt,loading:true};
+  if(desk){
+    if(desk.manual.size>=24)desk.manual.delete(desk.manual.keys().next().value);
+    desk.manual.set(key,state);
+  }
+  state.pending=requestSources(input).then(result=>{
+    Object.assign(state,result,{loading:false});
+    if(desk===deskSources)paintSource(input.kind,state);
+  });
+  return state;
+}

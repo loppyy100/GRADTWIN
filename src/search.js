@@ -2,16 +2,12 @@ let campusMode='events';
 let discoveries={};
 let jobSearchDraft;
 function resetDiscovery(){
+  deskSources=null;
+  admissionsState={};
   campusMode='events';
   discoveries={};
   jobSearchDraft=undefined;
   photos=null;
-}
-function autoJobs(){
-  if(!profile.work.daily||isFile()||!window.location)return;
-  const previous=discoveries.jobs;
-  if(previous?.loading||previous&&Date.now()-previous.checkedAt<(previous.mode==='live'?1800000:60000))return;
-  searchCampus('jobs',previous?.topic||profile.role||profile.major,true);
 }
 function jobCards(){
   return discoveries.jobs?.mode==='live'?discoveries.jobs.cards:[];
@@ -25,16 +21,15 @@ function discoveryNote(state){
 }
 function jobResults(){
   const state=discoveries.jobs,term=state?.topic||profile.role||profile.major;
-  if(state?.loading)return `<div class="search-loading" role="status"><span class="spinner"></span>Checking current listings for ${esc(term)}…</div>`;
   const cards=jobCards();
   if(!cards.length){
     const type=profile.year===profile.duration?'graduate':'internship';
     const url='https://www.linkedin.com/jobs/search/?keywords='+encodeURIComponent(term+' '+type)+'&location='+encodeURIComponent(profile.country);
-    return `<div class="tracker"><small>${discoveryNote(state)}</small>
+    return `<div class="tracker"><small role="status">${state?.loading?'Checking current listings for '+esc(term)+'…':discoveryNote(state)}</small>
       <a class="inline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Search LinkedIn for ${esc(term)} · ${esc(profile.country)} ↗</a>
       <small>You can also paste a posting below to compare it with your résumé.</small></div>`;
   }
-  return `<div class="row search-status"><h3>Live search results</h3><small>Checked ${dateFormat(state.checkedAt,{hour:'2-digit',minute:'2-digit'})} · Confirm availability with the employer.</small></div>
+  return `<div class="row search-status"><h3>Search results</h3><small>${sourceStamp(state)} · Confirm availability with the employer.</small></div>
     <div class="job-results">${cards.map((c,index)=>`<article class="listing">
       <div><h3><a href="${esc(c.url)}" rel="noopener noreferrer" target="_blank">${esc(c.name)} ↗</a></h3>
       <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${esc(c.time==='Time not listed'?'Check deadline':c.time)}</small>
@@ -55,7 +50,7 @@ function discoveryForm(kind){
   return `<form class="search-form" id="discover-form" data-kind="${kind}">
     <label class="sr" for="discovery-query">Search ${discoveryTypes[kind].label}</label>
     <input type="search" id="discovery-query" value="${esc(query)}" maxlength="120" placeholder="${example}">
-    <button class="primary compact" ${discoveries[kind]?.loading?'disabled':''}>${icon('spark',17)}Search</button>
+    <button class="primary compact">${icon('spark',17)}Search</button>
   </form>`;
 }
 function eventFit(item){
@@ -83,12 +78,10 @@ function campusPage(){
 function searchCards(kind){
   if(kind==='jobs')return jobResults();
   const state=discoveries[kind];
-  if(state?.loading)return `<div class="search-loading" role="status"><span class="spinner"></span><div><h3>Searching for ${discoveryTypes[kind].label.toLowerCase()}…</h3>
-    <p>Finding sources and organizing names, times and locations.</p></div></div>`;
   const cards=resultList(kind);
-  if(!cards.length)return `<div class="tracker"><small>${discoveryNote(state)}</small></div>`;
-  return `<div class="row search-status"><h3>Live search results</h3>
-    <small>Check times with the organizer.</small></div>
+  if(!cards.length)return sourceHint(state,kind);
+  return `<div class="row search-status"><h3>Search results</h3>
+    <small>${sourceStamp(state)} · Check times with the organizer.</small></div>
     <div class="discovery-grid">${cards.map((item,index)=>`<section class="result-card">
       <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
       <h3>${esc(item.name)}</h3>
@@ -99,43 +92,17 @@ function searchCards(kind){
       ${mapButton(item,kind,index)}<button data-action="planResult" data-kind="${kind}" data-index="${index}" class="inline">${icon('plus',15)}Plan</button></div>
     </section>`).join('')}</div>`;
 }
-async function searchCampus(kind,topic='',automatic=false){
-  if(!Object.hasOwn(discoveryTypes,kind)||!profile)return;
+async function searchCampus(kind,topic='',country=profile?.country){
+  if(!['groups','events','jobs'].includes(kind)||!profile)return;
   const jobs=kind==='jobs',page=jobs?'career':'campus';
   if(!jobs)campusMode=kind;
-  const term=(topic.trim()||(jobs?profile.role||profile.major:'')).slice(0,120);
-  if(jobs&&!automatic)jobSearchDraft=term;
-  const previous=discoveries[kind];
-  if(previous?.loading && previous.topic===term){navigate(page);return;}
-  const state={topic:term,loading:true};
-  discoveries[kind]=state;
-  const input={kind,topic:term,country:profile.country,...jobs?{graduate:profile.year===profile.duration}:{school:profile.school}};
+  const term=topic.trim().slice(0,120)||(jobs?profile.role||profile.major:'');
+  if(jobs)jobSearchDraft=term;
+  const state=discoveries[kind]=manualSource(sourceQuery(kind,term,country));
   if(route!==page)navigate(page);
-  else if(automatic){
-    $('#search-results').innerHTML=jobResults();
-    $('#discover-form button').disabled=true;
-  }
   else render();
-  try{
-    if(isFile()){state.reason='offline';return;}
-    const res=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(input),signal:AbortSignal.timeout(37000)});
-    if(!res.ok)throw new Error();
-    const data=await res.json();
-    if(data.mode!=='live'||!data.cards?.length){state.reason=data.reason||'empty';return;}
-    if(!Array.isArray(data.cards)||data.cards.some(item=>!safeSource(item.url)||!item.name||
-      !['name','description','time','location'].every(k=>typeof item[k]==='string')))throw new Error();
-    Object.assign(state,{mode:'live',cards:data.cards});
-  }catch{state.reason='unavailable';}
-  finally{
-    state.loading=false;state.checkedAt=Date.now();
-    if(profile&&!editing&&route===page&&discoveries[kind]===state&&(jobs||campusMode===kind)){
-      const results=$('#search-results');
-      if(results)results.innerHTML=searchCards(kind);
-      const submit=$('#discover-form button');
-      if(submit)submit.disabled=false;
-    }
-  }
+  paintSource(kind,state);
+  return state.pending;
 }
 function planResult(kind,index){
   const card=resultList(kind)[index];
