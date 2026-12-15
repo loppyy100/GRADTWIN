@@ -2,7 +2,7 @@
 
 Use a fresh off-the-record Chromium profile and three fictional guest students.
 This exercises the deployed data providers, consuming their normal search quota.
-It never saves a student profile, uploads a file, or submits an application.
+Guest data stays in the temporary browser. The check uploads no student files.
 """
 import json
 import os
@@ -50,8 +50,9 @@ def until(code, seconds, message):
 
 def check(student):
     major, country, school, role, deck_key = student
+    js("window.__previousDocument=true")
     view.setUrl(QUrl(SITE))
-    until("document.readyState==='complete' && typeof prepareSubject==='function' "
+    until("!window.__previousDocument && document.readyState==='complete' && typeof prepareSubject==='function' "
           "&& typeof warmSources==='function' && local===true && !busy && !profile "
           "&& document.querySelector('#utility [data-action=sample]')",
           22, "Cannot reach the updated GradTwin release at " + SITE)
@@ -64,7 +65,9 @@ def check(student):
     until("profile && !busy && deskSources && route==='home'", 8, "Guest setup failed")
     until("!deskSources.pending", 52, "Preload did not finish")
     state = js("""return Object.fromEntries(Object.entries(deskSources.defaults).map(
-        ([k,s])=>[k,{available:s.cards.length,updated:sourceStamp(s),reason:s.reason||''}]))""")
+        ([k,s])=>[k,{live:s.cached?0:s.cards.length,cached:s.cached?s.cards.length:0,
+        seeded:deskResults(k,s).filter(c=>c.seeded).length,
+        updated:sourceStamp(s),reason:s.reason||''}]))""")
     counts = {}
     errors = []
     if not state or len(state) != 6:
@@ -93,6 +96,17 @@ def check(student):
     for label, total in counts.items():
         if total is None or total < 15:
             errors.append(label + " below 15")
+    # Verify a real reload before removing this fictional guest from the private browser.
+    js("navigate('planner');window.__beforeReload=true")
+    page.triggerAction(QWebEnginePage.WebAction.ReloadAndBypassCache)
+    until("!window.__beforeReload && typeof profile!=='undefined' && !busy && "
+          "profile?.major===" + json.dumps(major) + " && route==='planner'",
+          22, "Guest or route lost on reload")
+    if not js("return document.querySelector('.site-credit')?.innerText.includes('Tobi Adepoju')"):
+        errors.append("Author credit missing")
+    js("navigate('profile'); document.querySelector('[data-action=out]').click(); "
+       "document.querySelector('[data-action=confirmGuestEnd]').click();")
+    until("!profile && !localStorage.getItem(guestKey)", 5, "Ending the guest session failed")
     print(json.dumps(dict(major=major, country=country, counts=counts, sources=state, issues=errors),
                      ensure_ascii=False), flush=True)
     return not errors
