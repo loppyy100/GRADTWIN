@@ -2197,3 +2197,12 @@ test('Library shows actual bytes, filters counts, clears empty searches and stud
   await ui.useFile(ui.profile().work.materials[0],'fileStudy');
   assert.match(ui.el('#mode-text').value,/Art · Value studies/);
 });
+
+test('Onboarding rejects flood strings and flags a missing goal on submit',async()=>{
+  for(const key of ['name','major','school','role'])for(const n of [60,250])assert.equal(model.readProfile({...student,[key]:'x'.repeat(n)}),null);
+  const ui=uiContext();await ui.boot();ui.setDraft(student);ui.showStep(2);
+  const form=ui.el('#setup');form.id='setup';form.values=[['role','Engineer']];
+  ui.events.submit({target:form,preventDefault(){}});
+  assert.match(ui.el('#goals-error').textContent,/at least one goal/);
+  assert.ok(!ui.modal.open);
+});

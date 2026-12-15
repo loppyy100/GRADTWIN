@@ -12,7 +12,7 @@ const pageTitles = ['Let’s get to know you', 'Tell us about school', 'What are
 const subtitles = [
   'Meet TOBULUS, your personal AI twin.',
   'Your program helps GradTwin plan the years ahead.',
-  'Pick as many as you like. You can change these later.'
+  'Choose at least one goal. You can change your goals later.'
 ];
 let profile = null;
 let draft = fresh();
@@ -112,12 +112,12 @@ function fields() {
   if (step===1) return field('school','University or college','school','Enter your school name')+
       field('major','Major or field of study','book','e.g. Computer Science')+
       yearFields();
-  return `<fieldset class="choices"><legend class="sr">Focus areas</legend>
+  return `<fieldset class="choices" id="goals" tabindex="-1"><legend class="sr">Focus areas</legend>
       ${Object.entries(focuses).map(([key,[label,mark]])=>`<label class="choice">
         <input type="checkbox" name="goals" value="${key}" ${draft.goals.includes(key)?'checked':''}>
         ${icon(mark)}<span>${label}</span><i>${icon('check',13)}</i>
       </label>`).join('')}
-    </fieldset>${field('role','Target career','briefcase','e.g. Software engineer',{optional:true})}`;
+    </fieldset><p class="error" role="alert" id="goals-error" hidden></p>${field('role','Target career','briefcase','e.g. Software engineer',{optional:true})}`;
 }
 
 function showStep(index) {
@@ -156,6 +156,7 @@ function message(el, msg) {
 function validate() {
   capture();
   const errors = checkStep(draft,step);
+  if(step===2&&!draft.goals.length)errors.goals='Choose at least one goal to personalize your desk.';
   for (const [key,text] of Object.entries(errors)) {
     const input = document.getElementById(key);
     if (!input) continue;
@@ -180,7 +181,7 @@ function info(type) {
   const location = local?'Password-protected profiles are encrypted in this browser. Online guest profiles, chats and files are saved here without a password. End your guest session before handing over a shared device.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
-    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. For other majors, automatic flashcards share your field and year with Kimi. Subject cards can be reused for 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age, goals and target career are optional. You can revisit your answers later.'}</p>
+    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. For other majors, automatic flashcards share your field and year with Kimi. Subject cards can be reused for 30 days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Roadmaps and interview practice share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
     <button type="button" class="primary" data-action="close">Got it</button>`);
 }
 
@@ -367,6 +368,9 @@ async function clearProfile() {
 
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.name==='goals'){
+    $('#goals').removeAttribute('aria-invalid');$('#goals').removeAttribute('aria-describedby');message($('#goals-error'),'');
+  }
   if(el.dataset?.periodField)return updatePeriods();
   if(el.form?.id==='task-form'&&['date','time','end','kind','repeat'].includes(el.name)){
     const form=el.form;

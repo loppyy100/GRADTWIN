@@ -14,7 +14,7 @@ const positiveInt = (value, max) => typeof value === 'string' && /^[1-9]\d{0,2}$
 function checkStep(data, page) {
   const errors = {};
   const validText = key => typeof data[key] === 'string' && data[key].trim().length > 0 &&
-    data[key].length <= limits[key] && !/[\u0000-\u001f\u007f]/.test(data[key]);
+    data[key].length <= limits[key] && !/[\u0000-\u001f\u007f]|(\S)\1{9,}|\S{61,}/u.test(data[key]);
   if (page === 0) {
     if (!validText('name')) errors.name = 'Enter your name.';
     if (data.age !== '' && !positiveInt(data.age,120)) errors.age = 'Enter an age in whole years up to 120, or leave this blank.';
