@@ -2089,3 +2089,14 @@ test('Thin nursing searches broaden to nearby jobs while discarding social media
   assert.ok(searches>=6);assert.equal(result.cards.length,24);
   assert.ok(result.cards.every(c=>c.name.includes('Healthcare assistant')));
 });
+
+test('Guest files restore across a fresh tab, and leave storage after exit',async()=>{
+  const ui=uiContext(undefined,new URL(site+'/library'));
+  const indexed=memoryFiles(ui.win);await signInGuest(ui);
+  const note=await noteExample(ui);assert.equal(indexed.size,1);
+  const next=uiContext(undefined,new URL(site+'/library'));next.win.indexedDB=ui.win.indexedDB;
+  next.store.setItem('gradtwin.guest.v1',ui.store.getItem('gradtwin.guest.v1'));await next.boot();
+  assert.equal((await next.readFile(note)).size,note.size);click(next,'out');click(next,'confirmGuestEnd');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(indexed.size,0);
+});

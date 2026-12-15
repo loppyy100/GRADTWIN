@@ -72,7 +72,8 @@ function rememberGuest(){
     const prior=JSON.parse(localStorage.getItem(guestKey));
     if(guestId&&prior?.id!==guestId)throw Error('Guest session changed');
     const id=guestId||newRecordId();
-    const payload=JSON.stringify({id,profile,sample:sampleMode,original:sampleMode?sourceHash(sampleEvidence):''});
+    const stored=window.indexedDB?profile:{...profile,work:{...profile.work,materials:[]}};
+    const payload=JSON.stringify({id,profile:stored,sample:sampleMode,original:sampleMode?sourceHash(sampleEvidence):''});
     try{localStorage.setItem(guestKey,payload);}
     catch{localStorage.removeItem(sourceCacheKey);localStorage.setItem(guestKey,payload);}
     if(!guestId)for(const [key,blob] of guestFiles)libraryDB('put',id+':'+key,blob).catch(()=>{});

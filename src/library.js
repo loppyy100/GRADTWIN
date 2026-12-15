@@ -26,7 +26,7 @@ function libraryDB(action,id,value){
 }
 async function storeMaterial(info,blob,key=session){
   if(guest&&!key){
-    if(guestId)await libraryDB('put',guestId+':'+info.id,blob);
+    if(guestId&&window.indexedDB)await libraryDB('put',guestId+':'+info.id,blob);
     guestFiles.set(info.id,blob);return;
   }
   let value=blob;
@@ -43,7 +43,7 @@ async function keepGuestFiles(result,key){
 }
 async function removeMaterial(m){
   if(guest){
-    if(guestId)await libraryDB('delete',guestId+':'+m.id);
+    if(guestId&&window.indexedDB)await libraryDB('delete',guestId+':'+m.id);
     guestFiles.delete(m.id);
   }
   else await libraryDB('delete',m.id);
@@ -78,7 +78,7 @@ function libraryPage(){
     <div class="row"><div><small>${files.length} FILES · ${fileSize(files.reduce((n,m)=>n+m.size,0))}</small><h2>Course materials</h2></div>
       <div class="grade-tools"><button class="inline" data-action="fileNote">${icon('edit',17)}New note</button>
       <button class="primary compact" data-action="fileNew">${icon('plus',17)}Upload files</button></div></div>
-    <p>${guest?guestId?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
+    <p>${guest?guestId&&window.indexedDB?'Files stay in this browser until you end the guest session.':'Keep a copy of your files before closing this tab.':local?'Files are encrypted in this browser. Profile exports include the list only. Keep a separate copy of your files.':'File contents stay in this browser. Names and subjects are saved in your account. Keep the original files.'}</p>
     ${guest&&!sampleMode&&deviceAvailable&&!locked?'<button class="inline" data-action="saveLater">Save profile</button>':''}
     <div class="library-tools data-form"><input id="file-search" type="search" placeholder="Find a reading or assignment" aria-label="Search materials" value="${esc(libraryQuery)}">
     <select id="file-filter" aria-label="Course"><option value="">All courses</option>${courses.map(c=>`<option ${c===libraryFilter?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
