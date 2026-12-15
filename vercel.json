@@ -1,3 +1,6 @@
 {
-  "rewrites": [{ "source": "/", "destination": "/GradTwin.html" }]
+  "rewrites": [
+    { "source": "/", "destination": "/GradTwin.html" },
+    { "source": "/((?!api/|api$|GradTwin\\.html$).+)", "destination": "/GradTwin.html" }
+  ]
 }

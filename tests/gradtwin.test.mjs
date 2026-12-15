@@ -1624,3 +1624,36 @@ test('Follow-up uses the paired student turn, the day it was sent and the reques
   }
   assert.equal(logic.readProfile(ui.profile()).work.messages[0].sentOn,'2027-03-01');
 });
+
+test('The Vercel SPA fallback preserves the root rewrite, all screens and the API namespace',async()=>{
+  const {rewrites}=JSON.parse(source('vercel.json'));
+  const resolve=path=>rewrites.find(rule=>new RegExp('^'+rule.source+'$','i').test(new URL(path,site).pathname))?.destination;
+  assert.deepEqual(rewrites[0],{source:'/',destination:'/GradTwin.html'});
+  for(const path of ['/','/home','/twin','/planner','/planner/','/grades','/library','/roadmap','/career',
+    '/resume','/panel','/interview','/campus','/admissions','/profile','/twin?refresh=1','/a/deep/link','/apiary']){
+    assert.equal(resolve(path),'/GradTwin.html',path);
+  }
+  for(const path of ['/api','/api/','/api/kimi','/api/kimi?status=1','/api/discover','/api/scan',
+    '/api/sub/path','/api/not-a-function','/GradTwin.html'])assert.equal(resolve(path),undefined,path);
+  for(const name of ['kimi','discover','scan']){
+    const handler=await import('../api/'+name+'.mjs');
+    assert.equal(typeof handler.POST,'function',name);
+    assert.equal(typeof handler.GET,'function',name);
+    const response=await handler.POST(new Request(site+'/api/'+name,{method:'POST',headers:{origin:'https://other.example'}}));
+    assert.equal(response.status,403);
+    assert.match(response.headers.get('content-type'),/application\/json/);
+  }
+});
+test('Direct navigation and fresh page loads select the requested screen after onboarding',async()=>{
+  for(const path of ['/planner','/twin','/home','/planner/?from=test']){
+    const loc=new URL(path,'https://gradtwin.vercel.app');
+    const key=loc.pathname.split('/')[1];
+    for(let reload=0;reload<2;reload++){
+      const ui=uiContext(localFetch({}),loc);
+      await ui.boot();ui.sampleWorkspace();
+      assert.equal(loc.pathname,'/'+key);
+      assert.match(ui.el('#utility').innerHTML,new RegExp('data-key="'+key+'"[^>]*aria-current="page"'),path);
+      assert.match(ui.body.innerHTML,{planner:/Import timetable PDF/,twin:/Ask about a lecture/,home:/Today’s plan/}[key]);
+    }
+  }
+});

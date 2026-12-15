@@ -5676,7 +5676,8 @@ const isFile=()=>window.location?.protocol==='file:';
 const pageURL=key=>isFile()?'#/'+key:'/'+key;
 function currentRoute(){
   const path=window.location;
-  const key=path?.hash?.startsWith('#/')?path.hash.slice(2):path?.pathname?.slice(1);
+  const fragment=path?.hash?.startsWith('#/')?path.hash.slice(2):path?.pathname?.slice(1);
+  const key=fragment?.replace(/\/+$/,'');
   return Object.hasOwn(sections,key)?key:'home';
 }
 let sampleMode=false,route='home',selectedDay=dayKey(),saving=Promise.resolve(),saveError=false;
