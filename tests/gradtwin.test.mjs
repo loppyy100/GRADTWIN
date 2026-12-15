@@ -2245,3 +2245,27 @@ test('Prepare email requires at least one selected file',async()=>{
   click(ui,'filePick',{id});assert.equal(ui.el('#mail-open').disabled,false);
   click(ui,'filePick',{id});assert.equal(ui.el('#mail-open').disabled,true);
 });
+
+test('Wrapped PDF list keeps course versions, rooms and full teacher names through Kimi review',()=>{
+  const list=['Monday, 08:00-09:45, Drawing (2), Weeks 1-5, Room North 14, Teacher Ali',
+    'Chen','Wednesday, 13:45-15:30, Design, Weeks 2-9, Room','South 204, Teacher Jo Wu',
+    'Thursday, 15:45-17:30, Sculpture, Weeks 3-3, Room West 11,','Teacher Lee Pat',
+    'Friday, 08:00-09:45, Illustration, Weeks 1-4, Teacher','Chris Alex','Page 1 of 1'];
+  const parsed=schedule.parseTimetableText(list.join('\n'));
+  const expected=[
+    ['Monday','08:00','09:45','Drawing (2)','1-5','North 14','Ali Chen'],
+    ['Wednesday','13:45','15:30','Design','2-9','South 204','Jo Wu'],
+    ['Thursday','15:45','17:30','Sculpture','3-3','West 11','Lee Pat'],
+    ['Friday','08:00','09:45','Illustration','1-4','','Chris Alex']
+  ];
+  const classes=expected.map(([day,start,end,course,weeks,room,teacher])=>({day,start,end,course,weeks,room,teacher}));
+  const checked=schedule.checkedTimetable({classes},parsed.source);
+  for(const result of [parsed,schedule.reconcileTimetable(parsed,checked.classes,schedule.defaultPeriods)]){
+    assert.equal(result.rows.length,4);
+    result.rows.forEach((r,i)=>{
+      assert.deepEqual([r.time,r.end,r.title,r.weeks,r.room,r.teacher],expected[i].slice(1));
+      assert.ok(!r.warning);
+    });
+    assert.equal(schedule.classPlan(result.rows,'2026-12-21',[]).entries.length,18);
+  }
+});

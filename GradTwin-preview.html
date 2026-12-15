@@ -4346,11 +4346,11 @@ function courseRow(input,day=courseDay(input),fallbackWeeks='',table=defaultPeri
   const {time,end}=period?periodHours(period,table):courseHours(text);
   const weeks=weekText(text)||fallbackWeeks;
   text=text.replace(weekdayPattern,' ').replace(timeSpan,' ').replace(singleHour,' ').replace(classPeriod,' ').replace(weekRange,' ')
-    .replace(/\(?\s*(?:单周|双周|[单双](?=\s*(?:\)|$))|\b(?:odd|even)(?:\s+weeks?)?\b)\s*\)?/i,' ').replace(/[()【】[\]{}]/g,' ').trim();
+    .replace(/\(?\s*(?:单周|双周|[单双](?=\s*(?:\)|$))|\b(?:odd|even)(?:\s+weeks?)?\b)\s*\)?/i,' ').replace(/\(\s*\)|[【】[\]{}]/g,' ').trim();
   const teacherMatch=text.match(/(?:任课教师|授课教师|教师|老师|主讲人?|\b(?:teacher|instructor|lecturer)\b)\s*[:：]?\s*(.+?)(?=\s+(?:room|venue|location|classroom|教室|地点|上课地点)|[,;]|$)/i)||
     text.match(/(?:^|\s)((?:Prof(?:essor)?\.?|Dr\.)\s+[\p{L} .'-]+|[\p{Script=Han}]{1,5}老师)$/u);
   const teacher=teacherMatch?.[1].trim().slice(0,90)||'';
-  if(teacherMatch)text=text.replace(teacherMatch[0],' ').trim();
+  if(teacherMatch)text=text.replace(teacherMatch[0],' ').trim().replace(/[,;]+$/,'').trim();
   const roomPattern=/(?:\b(?:room|rm\.?|location|venue|classroom|hall)\s*[:#]?\s*|教室[:：]?\s*|(?:上课)?地点[:：]?\s*)([^,;]{1,90})$/i;
   const roomMatch=text.match(roomPattern)||text.match(/(?:^|\s)([A-Z][ -]?\d{2,4}[A-Z]?|[^\s]{1,12}(?:楼|区|馆|教)[-A-Z0-9]{2,10}|\d{3,4})$/);
   const room=roomMatch?roomMatch[1].trim():'';
@@ -4378,7 +4378,19 @@ function readTimetableRows(pages,table=defaultPeriods){
   const rows=[],source=[];
   let monday='';
   for(const page of pages){
-    const lines=pdfLines(page);
+    const lines=[];
+    for(const line of pdfLines(page)){
+      // A long comma-delimited class may wrap in its room or instructor field.
+      // Keep the physical lines of grids and standalone day headings intact.
+      const prev=lines.at(-1),tail=line.text.trim();
+      if(prev&&courseDay(prev.text)>=0&&timeSpan.test(prev.text)&&/,\s*weeks?\b/i.test(prev.text)&&
+        courseDay(tail)<0&&!timeSpan.test(tail)&&!classPeriod.test(tail)&&!timetableHeader(tail)&&
+        (/,\s*$/.test(prev.text)&&/^(?:teacher|room|instructor|lecturer|venue)\b/i.test(tail)||
+         /,\s*(?:room|venue)\s*$/i.test(prev.text)&&/^[^,]{1,90}(?:,\s*(?:teacher|instructor|lecturer)\b|$)/i.test(tail)||
+         /,\s*(?:teacher|instructor|lecturer)(?:\s+[\p{L}.'-]+)?$/iu.test(prev.text)&&/^[\p{L}.'-]+(?:\s+[\p{L}.'-]+){0,2}$/u.test(tail))){
+        prev.text+=' '+tail;
+      }else lines.push(line);
+    }
     let columns=[];
     for(const line of lines){
       const days=line.cells.filter(t=>courseDay(t.s)!==-1);
