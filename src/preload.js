@@ -1,11 +1,11 @@
 // Save only public source cards. Personal records and manual searches stay out of this cache.
 let deskSources=null;
 const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
-const sourceCacheKey='gradtwin.sources.v5';
+const sourceCacheKey='gradtwin.sources.v6';
 const sourceLifetime=30*60*1000;
 function sourceScope(){
-  const {major,country,school,role,year,duration,work}=profile;
-  return JSON.stringify([major,country,school,role,year===duration,work.region].map(s=>String(s).trim().toLowerCase()));
+  const {major,country,school,role,year,duration,work,goals}=profile;
+  return JSON.stringify([major,country,school,role,year,duration,[...goals].sort().join(','),work.region].map(s=>String(s).trim().toLowerCase()));
 }
 function sourceHash(value){
   let a=2166136261,b=5381;
@@ -14,7 +14,7 @@ function sourceHash(value){
 }
 function sourceQuery(kind,topic,country=profile.country){
   const {major,school,role,year,duration}=profile;
-  const base={kind,country,day:dayKey()};
+  const base={kind,country,day:dayKey(),year,duration,goals:profile.goals,role};
   if(kind==='jobs')return {...base,topic:topic||role||major,major:topic&&topic!==(role||major)?'':major,graduate:year===duration};
   if(kind==='regional')return {...base,topic:regionalName(),major};
   return {...base,school,topic:topic??major,major};
@@ -23,7 +23,7 @@ function cleanCards(data,kind,country=profile?.country||''){
   if(!Array.isArray(data))return [];
   const today=dayKey(),seen=new Set(),links=new Set();
   return data.slice(0,60).filter(c=>{
-    if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
+    if(!c||c.seeded||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     if(kind==='jobs'&&!jobPage(c.url,c.name))return false;
     if(locateSource(c.location,c.name+' '+c.description,country,kind,new URL(c.url).hostname)===null)return false;
@@ -64,16 +64,16 @@ function storeSources(desk){
 function sourceStamp(state){
   if(!state?.checkedAt)return '';
   const t=new Date(state.checkedAt);
-  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Saved results':state.cached?' · Cached':' · Live');
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Cached · Saved results':state.cached?' · Cached':' · Live');
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
   const count=deskResults(kind,state).length;
   const country=state?.country||profile?.country||'';
   const school=state?.school||(country===profile?.country?profile.school:'');
-  const links=directoryLinks(kind,school,country,term,count);
-  return `<div class="tracker school-resources"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':count?'University resources and searches':discoveryNote(state)}</small>
-    <small>Directory links and searches are separate from results.</small><div class="links">${links.map(([label,url])=>feedLink(url,label)).join('')}</div></div>`;
+  const links=directoryLinks(kind,school,country,term);
+  return `<div class="tracker school-resources"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':count?'More ways to search':discoveryNote(state)}</small>
+    <small>Search links are separate from results.</small><div class="links">${links.map(([label,url])=>feedLink(url,label)).join('')}</div></div>`;
 }
 function prepareSources(){
   if(!profile?.work||editing)return;
@@ -139,6 +139,7 @@ function warmSources(force=false){
     const result=await requestSources({...sourceQuery(kind),refresh:force});
     if(desk!==deskSources)return;
     Object.assign(state,result,{loading:false});
+    if(result.reason&&state.cards.length)state.cached=true;
     paintSource(kind,state);
   });
   drawFeed();
@@ -162,6 +163,7 @@ function manualSource(input){
   }
   state.pending=requestSources(input).then(result=>{
     Object.assign(state,result,{loading:false});
+    if(result.reason&&state.cards.length)state.cached=true;
     if(desk===deskSources)paintSource(input.kind,state);
   });
   return state;

@@ -3355,188 +3355,46 @@ function reviewAction(action){
 }
 
 
-// Evergreen destinations are labeled separately from dated announcements and openings.
+// These are search shortcuts. They never enter the source cache or listing counts.
 function campusDirectories(school,country,major){
-  let urls=[];
-  if(/university of (?:the )?bahamas/i.test(school)&&/bahamas/i.test(country))
-    urls=['https://www.ub.edu.bs/academics/colleges/annual-events-comm-creative-arts/','https://www.ub.edu.bs/student-life/clubs-organizations/','https://www.ub.edu.bs/admissions/','https://www.ub.edu.bs/admissions/financial-aid-scholarships/'];
-  else if(/harbin institute of technology|哈尔滨工业大学/i.test(school)&&country==='China')
-    urls=['https://en.hit.edu.cn/11955/list.htm','https://en.hit.edu.cn/2025/0812/c11969a239051/page.htm','https://studyathit.hit.edu.cn/main.htm','https://en.hit.edu.cn/11959/list.htm'];
-  else if(/university of lagos|\bunilag\b/i.test(school)&&country==='Nigeria')
-    urls=['https://unilag.edu.ng/events/','https://unilag.edu.ng/student-portal/','https://unilag.edu.ng/admission/'];
-  const names=['Campus events calendar','Clubs and student life','Program requirements','Scholarships and financial aid'];
-  const tasks=['Find a talk or workshop that fits a gap in your week.','Look for a group where you can try a project with other students.','Check prerequisites and the next intake for '+major+'.','Check funding criteria and make a list of required documents.'];
-  return names.map((title,i)=>({
-    title,text:tasks[i],label:urls[i]?'University resource':'Resource search',
-    group:['events','groups','admissions','admissions'][i],
-    url:urls[i]||'https://www.google.com/search?q='+encodeURIComponent([school,country,major,title,'official'].join(' '))
+  return [
+    ['events','Campus events calendar','Find a talk or workshop that fits a gap in your week.'],
+    ['groups','Clubs and student life','Look for a group where you can try a project with other students.'],
+    ['admissions','Program requirements','Check prerequisites and the next intake for '+major+'.'],
+    ['admissions','Scholarships and financial aid','Check funding criteria and required documents.']
+  ].map(([group,title,text])=>({
+    title,text,label:'Resource search',group,
+    url:'https://www.google.com/search?q='+encodeURIComponent([school,country,major,title,'official'].filter(Boolean).join(' '))
   }));
 }
 function studyChallenge(major){
-  const list=[
-    [/\b(?:art|arts|artist|illustration|design|painting)\b|美术|艺术|设计/i,'Draw three thumbnail compositions','Keep the subject fixed. Move the focal point and compare how your eye travels across each sketch.'],
-    [/nurs|medicine|health|护理|医学/i,'Practice a clear handover','Write a fictional shift handover. Highlight observed facts and separate them from assumptions. Omit personal details.'],
-    [/comput|software|programming|artificial intelligence|data science|\bcs\b|计算机|人工智能/i,'Trace a program by hand','Take a loop from your notes and predict its output on an empty input and a one-item input. Then run the two examples.'],
-    [/business|finance|econom|commerce|account|商科/i,'Check a break-even example','Invent a small campus printing project. Separate fixed and variable costs and calculate the number of orders needed to cover costs.'],
-    [/engineer|工程/i,'Check the units','Pick a formula from your latest lecture. Derive the units on both sides and test one limiting case.']
-  ];
-  const [,title,text]=list.find(([pattern])=>pattern.test(major))||[null,'Make a concept map for '+major,'Link three ideas from your last lecture. For each connection, write a concrete example and an exception.'];
-  return {title,text};
-}
-
-// Public calendars and subject directories checked on 15 December 2026.
-// These are separate from provider responses. Never persist them as live hits.
-function campusSeed(kind,school,country,today=dayKey()){
-  const entries=[];
-  const add=(url,name,time,description)=>entries.push({name,time,description,location:school,url,seeded:true});
-  const dates=(url,items)=>items.forEach(([time,name,description])=>{
-    if(time>=today&&(time.length===10||today!==dayKey()||time.replace(' ','T')>=localMinute(new Date())))
-      add(url,name,time,description||'University calendar · Check campus notices for changes.');
-  });
-  const groups=(url,names)=>names.forEach(name=>add(url,name,'Check next meeting','University source · Confirm current membership and meeting arrangements.'));
-  const programs=(url,names)=>names.forEach(name=>add(url,name,'Check deadline','Program directory · Check eligibility, intake and dates with the university.'));
-  if(/university of (?:the )?bahamas/i.test(school)&&/bahamas/i.test(country)){
-    const ub='https://www.ub.edu.bs/';
-    if(kind==='events')dates(ub+'wp-content/uploads/Spring-2027-Academic-Calendar.pdf',[
-      ['2027-01-04','Campus offices reopen'],['2027-01-05','Oakes Field orientation starts'],['2027-01-06','UB North orientation'],
-      ['2027-01-06','Online enrollment opens for new students'],['2027-01-11','New student registration closes'],
-      ['2027-01-12','Spring teaching starts'],['2027-01-12','Return of the Mingoes begins'],
-      ['2027-01-13','Late registration opens'],['2027-01-15','Course changes open'],['2027-01-22','Independent study registration closes'],
-      ['2027-01-29','Summer graduation evaluation forms due'],['2027-02-05','Fall admission applications due'],
-      ['2027-02-25','Midterm recess starts'],['2027-03-19','March placement exam session begins'],
-      ['2027-04-18','Last spring classes'],['2027-04-19','Final exam period opens'],['2027-04-30','Fall graduation evaluation forms due']
-    ]);
-    if(kind==='groups')groups(ub+'student-life/clubs-organizations/',[
-      'Prosociety · Art Club','Japanese Visual Arts Society','Media Journalism Club','UB Blue Elite Dance','United Architects Movement',
-      'Rotaract Club','Environmental Pride Club','Circle K International','Bahamas Youth Network','Student Nurses Association',
-      'Business Club','The Eras · History Club','Spanish Club','Bahamas Red Cross · Collegiate Chapter','Athletics Club'
-    ]);
-    if(kind==='admissions'){
-      programs(ub+'academics/colleges/communication-and-creative-arts/',['Visual Arts','Media Journalism','Music','French','Spanish']);
-      programs(ub+'discover-your-degree-prog/',[
-        'Bachelor · Architecture','Bachelor · Secondary art education','Bachelor · Art education for primary through grade 12',
-        'Bachelor · English','Bachelor · History','Bachelor · Liberal Studies at UB North','Bachelor · Marketing',
-        'Bachelor · Secondary English language and literature education','Post-baccalaureate certification · Art education'
-      ]);
-      programs(ub+'ub-private-scholarships/',['UB private scholarships']);
-      programs(ub+'admissions/financial-aid-and-scholarships/',['University financial aid']);
-    }
-  }
-  if(/harbin institute of technology|哈尔滨工业大学|^HIT$/i.test(school)&&country==='China'&&!/shenzhen|weihai|深圳|威海/i.test(school)){
-    const hit='https://en.hit.edu.cn/';
-    if(kind==='events')dates(hit+'11997/list.htm',[
-      ['2026-12-21','Autumn teaching week 17 begins'],['2026-12-28','Autumn teaching week 18 begins'],
-      ['2027-01-01','New Year’s Day'],['2027-01-04','Week 19 starts'],['2027-01-11','Winter break begins'],
-      ['2027-02-05','Lunar New Year’s Eve'],['2027-02-06','Spring Festival']
-    ]);
-    if(kind==='events'){
-      dates('https://eelab.hit.edu.cn/main.htm',[
-        ['2026-12-17 16:30','Electrical lab final exam booking opens','Eligible students can book in the lab course system.'],
-        ['2026-12-19 21:00','Electrical lab revision access ends','Check for available lab seats before visiting.']
-      ]);
-      dates('https://hitee.hit.edu.cn/2026/1201/c17101a408553/page.htm',[
-        ['2026-12-21 14:00','Electrical Engineering open office · Room 30033','Meet the school leadership in the Electrical Engineering Building until 16:00.'],
-        ['2026-12-28 14:00','Electrical Engineering open office · Room K814','Student drop-in session in the Innovation Building until 16:00.'],
-        ['2027-01-04 14:00','Electrical Engineering open office · Room 30022-1','Meet the school leadership in the Electrical Engineering Building until 16:00.']
-      ]);
-      dates('https://hitgs.hit.edu.cn/2026/1215/c17528a409370/page.htm',[
-        ['2026-12-23 20:00','Physics winter school registration closes','Check physics background and English requirements.'],
-        ['2027-01-03','International physics winter school starts','For selected physics students, including eligible undergraduates.'],
-        ['2027-01-04','Nanomedicine winter school starts','For selected graduate students with relevant research experience.']
-      ]);
-      dates('https://hituc.hit.edu.cn/_t967/2026/0928/c17860a402175/page.htm',[
-        ['2027-01-11','Autumn undergraduate course evaluations end']
-      ]);
-    }
-    if(kind==='groups'){
-      groups('https://computing.hit.edu.cn/cxcy/list.htm',['Intelligent Robotics Club']);
-      groups('https://computing.hit.edu.cn/wrxsjlb/list.htm',['Microsoft Student Club']);
-      groups('https://cs.hit.edu.cn/HITznsjjlb/list.htm',['Intelligent Data Club']);
-      groups('https://sme.hit.edu.cn/18324/list.htm',[
-        'Competitive Robotics Team','Speedcubing Club','HIT Debate Association','Aimo Magic Club',
-        'HIT Crew Street Dance','Rock Music Society','Tenth Floor A Cappella','Sanda Club','Graduate Tai Chi Association'
-      ]);
-      groups('https://studyathit.hit.edu.cn/2026/0923/c18336a401954/page.htm',['Hi-Talk Intercultural Communication Club']);
-      groups(hit+'2025/0812/c11969a239051/page.htm',['Symphony Orchestra','Chinese Music Orchestra','Dance Team','Choir','Military Band']);
-    }
-    if(kind==='admissions'){
-      programs('https://enenv.hit.edu.cn/Bachelor/list.htm',['Computer Science and Technology','Artificial Intelligence','Civil Engineering','Architecture','Intelligent Medical Engineering','Business Administration'].map(s=>'Bachelor · '+s));
-      programs('https://studyathit.hit.edu.cn/18337/list.htm',['HIT International Students Scholarship','Chinese Government Scholarship · Type A']);
-      programs('https://studyathit.hit.edu.cn/18358/list.htm',['China Link Scholarship Program']);
-      programs('https://studyathit.hit.edu.cn/main.htm',['Chinese language program · Long term','Chinese language program · Short term','Exchange program','Pre-university program','Master · Business Administration','Master · Transportation Engineering']);
-    }
-  }
-  if(/university of lagos|\bunilag\b/i.test(school)&&country==='Nigeria'){
-    const unilag='https://unilag.edu.ng/';
-    if(kind==='events')dates(unilag+'approved-academic-calendar-for-1st-and-2nd-semesters-2026-2027-academic-session/',[
-      ['2026-12-21','Year-end break starts'],['2027-01-04','Classes resume'],['2027-01-15','First semester lectures finish'],
-      ['2027-01-18','GST exams and revision week begin'],['2027-01-25','First semester undergraduate exams start'],
-      ['2027-02-20','First semester ends'],['2027-02-22','Convocation week begins'],['2027-02-22','Online course registration opens'],
-      ['2027-03-08','Second semester teaching begins'],['2027-03-28','Course registration closes'],['2027-04-05','Hall and faculty activities begin'],
-      ['2027-04-12','Course changes open'],['2027-04-25','Last day to edit courses'],['2027-06-04','Second semester lectures finish'],
-      ['2027-06-07','Second semester revision week starts'],['2027-06-14','Second semester undergraduate exams begin'],['2027-07-10','End of second semester']
-    ]);
-    if(kind==='groups'){
-      groups(unilag+'experts-task-new-generation-of-medical-students-on-technology-use-for-improvement-of-healthcare-delivery/',['Medical Students Association · AMSUL','Dental Students Association · ULADS']);
-      groups(unilag+'unilag-students-shine-at-pans-national-convention/',['Pharmacy students · PANS Lagos']);
-      groups(unilag+'kb-club-members-pay-courtesy-call-on-vice-chancellor-seek-support-for-upcoming-stack-conference/',['KB Klub']);
-      groups(unilag+'amsul-quiz-club-shines-in-inter-medical-school-competitions/',['AMSUL Quiz Club']);
-      groups(unilag+'2025-compssa-provost-cup-begins-june-14/',['College of Medicine and Pharmaceutical Sciences Students Association']);
-      groups(unilag+'see-what-you-are-doing-now-as-a-roadmap-to-what-you-want-to-be-in-another-10-15-20years-unilag-dsa-charges-fresh-students/',[
-        'Red Cross · UNILAG Chapter','Green Hub','Anti-AIDS Club','Drug-Free Club','Man O’ War · UNILAG Chapter'
-      ]);
-      groups(unilag+'unilag-students-showcase-intellectual-excellence-t-2026-inter-faculty-academic-competitions/',[
-        'Students’ Union · ULSU','Debate Society · ULDS','Junior Chamber International'
-      ]);
-      groups(unilag+'msa-unilag-hosts-debate-and-quiz-competition-may-1/',['Management Students Association']);
-    }
-    if(kind==='admissions')programs('https://www.admissions.unilag.edu.ng/programmes.html',[
-      'Nursing','Physiology','Health Education','Physiotherapy','Pharmacy','Pharmacology','Medical Laboratory Science','Radiography','Medicine and Surgery',
-      'Psychology','Dentistry','Biomedical Engineering','Cell Biology and Genetics','Microbiology','Education Biology'
-    ].map(s=>'Undergraduate · '+s));
-  }
-  return kind==='events'?entries.sort((a,b)=>a.time.localeCompare(b.time)):entries;
+  const topic=courseNames()[0]||major;
+  return {title:'Map one idea from '+topic,text:'Connect it to two other concepts. For each connection, give a concrete example and an exception.'};
 }
 function deskResults(kind,state){
-  const cards=state?.cards||[];
-  if(!profile||state!==deskSources?.defaults[kind]||cards.length>=20)return cards;
-  const key=name=>sourceTitleKey(name).replace(/^(the|bachelor|undergraduate) /,'');
-  const seen=new Set(cards.map(c=>key(c.name)));
-  const more=campusSeed(kind,profile.school,profile.country).filter(c=>{
-    const name=key(c.name);
-    if(seen.has(name))return false;
-    seen.add(name);return true;
-  });
-  const all=cards.concat(more.slice(0,20-cards.length));
-  return kind==='events'?all.sort((a,b)=>a.time.localeCompare(b.time)):all;
+  return state?.cards||[];
 }
 function resultCount(state,cards){
-  const seeded=cards.filter(c=>c.seeded).length;
-  return [cards.length>seeded?(cards.length-seeded)+(state?.cached?' cached':' live'):'',seeded?seeded+' curated':''].filter(Boolean).join(' · ');
+  return cards.length+(state?.cached||state?.reason?' cached':' live');
 }
-function directoryLinks(kind,school,country,major,count){
-  const dirs=campusDirectories(school,country,major).filter(d=>d.group===kind);
-  const paths={
-    events:['Public lectures','Career fairs','Practical workshops','Student exhibitions','Meetups','Alumni talks','Open days','Arts calendar','Sports fixtures','Library events','Volunteer days','Student union calendar','Innovation showcases','Research seminars','Skills events'],
-    groups:['Subject society','Student union','Peer mentoring','Volunteer groups','Technology clubs','Art collectives','Debating society','Sports clubs','Entrepreneurship clubs','Music ensembles','Photography clubs','International societies','Student publications','Community service','Professional chapters'],
-    admissions:['Undergraduate entry','Master’s programs','Tuition awards','Graduate assistantships','Exchange options','Bridging programs','Diploma options','Merit scholarships','Research degrees','Transfer requirements','Study abroad','Tuition support','Department awards','International entry','Application dates']
+function directoryLinks(kind,school,country,major){
+  const other={
+    events:['Public lectures','Career fairs','Student workshops'],
+    groups:['Subject society','Student union','Peer mentoring'],
+    admissions:['Undergraduate entry','Master’s programs']
   };
-  const list=dirs.map(d=>[d.label==='Resource search'?'Search · '+d.title:d.title,d.url]);
-  for(const topic of paths[kind]||[]){
-    if(list.length+count>=15)break;
-    list.push(['Search · '+topic,'https://www.google.com/search?q='+encodeURIComponent([school,country,major,topic,'official'].filter(Boolean).join(' '))]);
-  }
-  return list;
+  return [...campusDirectories(school,country,major).filter(d=>d.group===kind).map(d=>['Search · '+d.title,d.url]),
+    ...(other[kind]||[]).map(topic=>['Search · '+topic,'https://www.google.com/search?q='+encodeURIComponent([school,country,major,topic,'official'].filter(Boolean).join(' '))])];
 }
 
 // Save only public source cards. Personal records and manual searches stay out of this cache.
 let deskSources=null;
 const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
-const sourceCacheKey='gradtwin.sources.v5';
+const sourceCacheKey='gradtwin.sources.v6';
 const sourceLifetime=30*60*1000;
 function sourceScope(){
-  const {major,country,school,role,year,duration,work}=profile;
-  return JSON.stringify([major,country,school,role,year===duration,work.region].map(s=>String(s).trim().toLowerCase()));
+  const {major,country,school,role,year,duration,work,goals}=profile;
+  return JSON.stringify([major,country,school,role,year,duration,[...goals].sort().join(','),work.region].map(s=>String(s).trim().toLowerCase()));
 }
 function sourceHash(value){
   let a=2166136261,b=5381;
@@ -3545,7 +3403,7 @@ function sourceHash(value){
 }
 function sourceQuery(kind,topic,country=profile.country){
   const {major,school,role,year,duration}=profile;
-  const base={kind,country,day:dayKey()};
+  const base={kind,country,day:dayKey(),year,duration,goals:profile.goals,role};
   if(kind==='jobs')return {...base,topic:topic||role||major,major:topic&&topic!==(role||major)?'':major,graduate:year===duration};
   if(kind==='regional')return {...base,topic:regionalName(),major};
   return {...base,school,topic:topic??major,major};
@@ -3554,7 +3412,7 @@ function cleanCards(data,kind,country=profile?.country||''){
   if(!Array.isArray(data))return [];
   const today=dayKey(),seen=new Set(),links=new Set();
   return data.slice(0,60).filter(c=>{
-    if(!c||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
+    if(!c||c.seeded||!safeSource(c.url)||!['name','time','description','location'].every(k=>typeof c[k]==='string'&&c[k].length<=500)||!c.name.trim())return false;
     if(rejectedVenue(c.url)||expiredSource([c.name,c.description,c.time].join(' '),kind,today))return false;
     if(kind==='jobs'&&!jobPage(c.url,c.name))return false;
     if(locateSource(c.location,c.name+' '+c.description,country,kind,new URL(c.url).hostname)===null)return false;
@@ -3595,16 +3453,16 @@ function storeSources(desk){
 function sourceStamp(state){
   if(!state?.checkedAt)return '';
   const t=new Date(state.checkedAt);
-  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Saved results':state.cached?' · Cached':' · Live');
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Cached · Saved results':state.cached?' · Cached':' · Live');
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
   const count=deskResults(kind,state).length;
   const country=state?.country||profile?.country||'';
   const school=state?.school||(country===profile?.country?profile.school:'');
-  const links=directoryLinks(kind,school,country,term,count);
-  return `<div class="tracker school-resources"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':count?'University resources and searches':discoveryNote(state)}</small>
-    <small>Directory links and searches are separate from results.</small><div class="links">${links.map(([label,url])=>feedLink(url,label)).join('')}</div></div>`;
+  const links=directoryLinks(kind,school,country,term);
+  return `<div class="tracker school-resources"><small role="status">${state?.loading?'Searching for '+discoveryTypes[kind].label.toLowerCase()+'…':count?'More ways to search':discoveryNote(state)}</small>
+    <small>Search links are separate from results.</small><div class="links">${links.map(([label,url])=>feedLink(url,label)).join('')}</div></div>`;
 }
 function prepareSources(){
   if(!profile?.work||editing)return;
@@ -3670,6 +3528,7 @@ function warmSources(force=false){
     const result=await requestSources({...sourceQuery(kind),refresh:force});
     if(desk!==deskSources)return;
     Object.assign(state,result,{loading:false});
+    if(result.reason&&state.cards.length)state.cached=true;
     paintSource(kind,state);
   });
   drawFeed();
@@ -3693,6 +3552,7 @@ function manualSource(input){
   }
   state.pending=requestSources(input).then(result=>{
     Object.assign(state,result,{loading:false});
+    if(result.reason&&state.cards.length)state.cached=true;
     if(desk===deskSources)paintSource(input.kind,state);
   });
   return state;
@@ -3804,10 +3664,10 @@ function searchCards(kind){
   const cards=resultList(kind);
   if(!cards.length)return sourceHint(state,kind);
   const limit=state.limit||20;
-  return `<div class="row search-status"><h3>${cards.length} ${kind==='groups'?'student groups':'upcoming events'} · ${resultCount(state,cards)}</h3>
+  return `<div class="row search-status"><h3>${resultCount(state,cards)} ${kind==='groups'?(cards.length===1?'student group':'student groups'):(cards.length===1?'upcoming event':'upcoming events')}</h3>
     <small>${sourceStamp(state)} · Check times with the organizer.</small></div>
     <div class="discovery-grid">${cards.slice(0,limit).map((item,index)=>`<section class="result-card">
-      <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${item.seeded?'Curated · ':''}${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
+      <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
       <h3>${esc(item.name)}</h3>
       <div class="result-meta">${icon('clock',16)}<span>${esc(item.time)}</span></div>
       <div class="result-meta">${icon('pin',16)}<span>${esc(item.location)}</span></div>
@@ -4079,12 +3939,10 @@ async function loadCampusPhotos(force=false){
   if(profile.work.photo||!force&&(photos||!profile.work.daily||isFile())||!window.location)return;
   const state=photos={items:[],loading:true};
   const school=profile.school.replace(/["|]/g,' ').trim();
-  const hit=/^HIT$|harbin institute of technology|哈尔滨工业大学|哈工大/i.test(school)&&!/shenzhen|weihai|深圳|威海/i.test(school);
-  if(hit)state.items.push({src:'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Main_Building_HIT.jpg/1280px-Main_Building_HIT.jpg',title:'File:Main Building HIT.jpg',author:'Mike hangzhou',license:'CC BY-SA 4.0'});
   refreshCover();
   try{
     const query=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrnamespace:'6',gsrlimit:'20',
-      gsrsearch:'"'+(hit?'Harbin Institute of Technology':school)+'" filetype:bitmap',prop:'imageinfo',iiprop:'url|size|extmetadata',
+      gsrsearch:'"'+school+'" filetype:bitmap',prop:'imageinfo',iiprop:'url|size|extmetadata',
       iiextmetadatafilter:'Artist|LicenseShortName',iiurlwidth:'1280'});
     const response=await fetch('https://commons.wikimedia.org/w/api.php?'+query,{credentials:'omit',signal:AbortSignal.timeout(9500)});
     const data=await response.json();
@@ -5063,11 +4921,11 @@ function programCards(){
   const state=admissionsState;
   if(!programResults().length)return sourceHint(state,'admissions');
   const limit=state.limit||20;
-  return `<div class="inset"><h3>${programResults().length} programs and awards · ${resultCount(state,programResults())}</h3><small>${sourceStamp(state)}</small>
+  return `<div class="inset"><h3>${resultCount(state,programResults())} ${programResults().length===1?'program or award':'programs and awards'}</h3><small>${sourceStamp(state)}</small>
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
     ${programResults().slice(0,limit).map((c,i)=>`<div class="tracker program-card">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
-      <small>${c.seeded?'Curated · ':''}${esc([programLevel(c.name),new URL(c.url).hostname,c.verified?'Apply by '+c.time:'Check deadline'].join(' · '))}</small>
+      <small>${esc([programLevel(c.name),new URL(c.url).hostname,c.verified?'Apply by '+c.time:'Check deadline'].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
       <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
     ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:programResults().length<15?sourceHint(state,'admissions'):''}</div>`;
@@ -5605,7 +5463,7 @@ function resetFeed(){
   feed={};feedFilter='all';mapRequest++;localPlaces.clear();
 }
 function regionalName(){
-  return profile.work.region||(/harbin institute of technology|哈尔滨工业大学/i.test(profile.school)&&!/shenzhen|weihai|威海|深圳/i.test(profile.school)?'Harbin':'');
+  return profile.work.region||'';
 }
 function feedSection(){
   return `<section class="daily-feed" id="daily-feed" aria-labelledby="feed-title">
@@ -5647,7 +5505,7 @@ function personalItems(){
   if(alert)items.push({tab:'study',label:'Review next',title:g.subjects[alert.index].name,
     text:gradeReason(g.subjects[alert.index],alert,g),actions:gradeActions(alert.index)});
   const [,name,cards]=reviewChoices()[0],index=cardQueue(cards,w.recalls)[0]?.i??0;
-  if(cards.length)items.push({tab:'study',title:cards[index][0],label:'Daily recall · '+name,
+  if(cards.length)items.push({tab:'study',title:cards[index][0],origin:reviewChoices()[0][0]==='generated'?(generatedSubject.cached?'Cached':'Live'):'Local',label:'Daily recall · '+name,
     text:'Try answering from memory before checking the card.',actions:`<button class="inline" data-action="feedRecall" data-index="${index}">Practice card</button>`});
   const challenge=studyChallenge(major);
   items.push({...challenge,tab:'study',label:major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(challenge.title)}">Practice</button>`});
@@ -5657,7 +5515,7 @@ function personalItems(){
   return items;
 }
 function captureFeed(desk){
-  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.slice()]));
+  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.map(card=>({...card,origin:desk.defaults[kind].cached?'Cached':'Live'}))]));
 }
 function feedItems(kind){
   const today=dayKey(),now=localMinute(new Date());
@@ -5673,7 +5531,7 @@ function feedItems(kind){
       news?'School news':kind==='groups'?'Student group':kind==='regional'?'Regional event':'Campus event';
     const when=job||aid?date?'Apply by '+date:'Check deadline':news?'Published '+date:c.time;
     const plan=`<button class="inline" data-action="planResult" data-kind="${actionKey}" data-index="${i}">Plan</button>`;
-    batch.push({tab,title:c.name,label:name+' · '+when,text:c.description,source:new URL(c.url).hostname,
+    batch.push({tab,title:c.name,label:name+' · '+when,text:c.description,origin:c.origin,source:c.origin+' · '+new URL(c.url).hostname,
       location:c.location!=='Location not listed'?c.location:'',url:c.url,date,
       actions:feedLink(c.url,job||aid&&c.verified?'Apply':'Source')+(job||aid||news?'':mapButton(c,actionKey,i))+(news?'':plan)});
   }
@@ -5714,7 +5572,7 @@ function dailyItems(){
     const title=sourceTitleKey(item.title),url=item.url&&sourceURLKey(item.url);
     if(names.has(title)||url&&urls.has(url))return;
     names.add(title);if(url)urls.add(url);
-    items.push(item);
+    items.push({...item,origin:item.origin||(item.label==='Resource search'||item.label==='Job board'?'Search link':'Local')});
   }
   // Give actual commitments and study actions room before mixing in external opportunities.
   const yours=buckets.shift();
@@ -5728,13 +5586,17 @@ function feedBody(){
   const stamps=Object.values(deskSources?.defaults||{}).map(state=>state.checkedAt||0);
   const stamp=Math.max(0,...stamps);
   const sources=[feed.updates,feed.regional].filter(x=>x?.mode==='live').length;
-  const status=feed.loading&&!stamp?'Finding new items for you…':stamp?sourceStamp({checkedAt:stamp})+
-    (sources===1?' · Only one feed returned results.':''):isFile()?'Your plan and resources':feed.day?'Saved resources · Live updates unavailable':'Your plan and resources';
+  const counts=['Live','Cached','Local','Search link'].flatMap(origin=>{
+    const n=items.filter(x=>x.origin===origin).length;
+    return n?[n+' '+origin.toLowerCase()+(origin==='Search link'&&n!==1?'s':'')]:[];
+  }).join(' · ');
+  const status=feed.loading&&!stamp?'Finding new items for you…':stamp?'Updated '+new Date(stamp).toTimeString().slice(0,5)+
+    (sources===1?' · Only one feed returned results.':''):isFile()?'Your plan and resources':feed.day?'Live updates unavailable':'Your plan and resources';
   const tabs=[['all','All'],['study','Study'],['updates','Campus'],['regional','Region'],['jobs','Career'],['admissions','Admissions']];
   return `<div class="row feed-controls"><div class="feed-tabs">${tabs.map(([k,title])=>{
     const count=k==='all'?items.length:items.filter(c=>c.tab===k).length;
     return count||feedFilter===k?`<button data-action="feedTab" data-key="${k}" aria-pressed="${feedFilter===k}">${title} <span>${count}</span></button>`:'';
-  }).join('')}</div><small role="status">${status}</small></div>
+  }).join('')}</div><small role="status">${status} · ${counts}</small></div>
     <div class="bulletins">${cards.map(c=>`<article class="bulletin ${c.tab==='study'?'personal':c.tab}">
       <small class="feed-tag">${icon(discoveryTypes[c.tab]?.icon||'quill',16)}${esc(c.label)}</small>
       <h3>${esc(c.title)}</h3>${c.source?`<small>${esc([c.source,c.location].filter(Boolean).join(' · '))}</small>`:''}

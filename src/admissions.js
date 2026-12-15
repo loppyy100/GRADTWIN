@@ -14,11 +14,11 @@ function programCards(){
   const state=admissionsState;
   if(!programResults().length)return sourceHint(state,'admissions');
   const limit=state.limit||20;
-  return `<div class="inset"><h3>${programResults().length} programs and awards · ${resultCount(state,programResults())}</h3><small>${sourceStamp(state)}</small>
+  return `<div class="inset"><h3>${resultCount(state,programResults())} ${programResults().length===1?'program or award':'programs and awards'}</h3><small>${sourceStamp(state)}</small>
     <p class="reading-note">AI summaries can miss details. Verify the intake and deadlines at the source.</p>
     ${programResults().slice(0,limit).map((c,i)=>`<div class="tracker program-card">
       <a class="inline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)} ↗</a>
-      <small>${c.seeded?'Curated · ':''}${esc([programLevel(c.name),new URL(c.url).hostname,c.verified?'Apply by '+c.time:'Check deadline'].join(' · '))}</small>
+      <small>${esc([programLevel(c.name),new URL(c.url).hostname,c.verified?'Apply by '+c.time:'Check deadline'].join(' · '))}</small>
       <p>${esc(c.description)}</p><div class="links"><button class="inline" data-action="saveProgram" data-index="${i}">+ Shortlist</button>
       <button class="inline" data-action="useCriteria" data-index="${i}">Check requirements</button></div></div>`).join('')}
     ${programResults().length>limit?`<button class="more-feed" data-action="morePrograms">Show more · ${programResults().length-limit} left</button>`:programResults().length<15?sourceHint(state,'admissions'):''}</div>`;

@@ -104,10 +104,10 @@ function searchCards(kind){
   const cards=resultList(kind);
   if(!cards.length)return sourceHint(state,kind);
   const limit=state.limit||20;
-  return `<div class="row search-status"><h3>${cards.length} ${kind==='groups'?'student groups':'upcoming events'} · ${resultCount(state,cards)}</h3>
+  return `<div class="row search-status"><h3>${resultCount(state,cards)} ${kind==='groups'?(cards.length===1?'student group':'student groups'):(cards.length===1?'upcoming event':'upcoming events')}</h3>
     <small>${sourceStamp(state)} · Check times with the organizer.</small></div>
     <div class="discovery-grid">${cards.slice(0,limit).map((item,index)=>`<section class="result-card">
-      <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${item.seeded?'Curated · ':''}${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
+      <div class="row"><span class="tile">${icon(discoveryTypes[kind].icon,20)}</span><small>${esc(new URL(item.url).hostname.replace(/^www\./,''))}</small></div>
       <h3>${esc(item.name)}</h3>
       <div class="result-meta">${icon('clock',16)}<span>${esc(item.time)}</span></div>
       <div class="result-meta">${icon('pin',16)}<span>${esc(item.location)}</span></div>

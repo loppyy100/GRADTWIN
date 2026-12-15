@@ -5,7 +5,7 @@ function resetFeed(){
   feed={};feedFilter='all';mapRequest++;localPlaces.clear();
 }
 function regionalName(){
-  return profile.work.region||(/harbin institute of technology|哈尔滨工业大学/i.test(profile.school)&&!/shenzhen|weihai|威海|深圳/i.test(profile.school)?'Harbin':'');
+  return profile.work.region||'';
 }
 function feedSection(){
   return `<section class="daily-feed" id="daily-feed" aria-labelledby="feed-title">
@@ -47,7 +47,7 @@ function personalItems(){
   if(alert)items.push({tab:'study',label:'Review next',title:g.subjects[alert.index].name,
     text:gradeReason(g.subjects[alert.index],alert,g),actions:gradeActions(alert.index)});
   const [,name,cards]=reviewChoices()[0],index=cardQueue(cards,w.recalls)[0]?.i??0;
-  if(cards.length)items.push({tab:'study',title:cards[index][0],label:'Daily recall · '+name,
+  if(cards.length)items.push({tab:'study',title:cards[index][0],origin:reviewChoices()[0][0]==='generated'?(generatedSubject.cached?'Cached':'Live'):'Local',label:'Daily recall · '+name,
     text:'Try answering from memory before checking the card.',actions:`<button class="inline" data-action="feedRecall" data-index="${index}">Practice card</button>`});
   const challenge=studyChallenge(major);
   items.push({...challenge,tab:'study',label:major+' · Practice',actions:feedPlan(challenge.title)+`<button class="inline" data-action="feedPractice" data-topic="${esc(challenge.title)}">Practice</button>`});
@@ -57,7 +57,7 @@ function personalItems(){
   return items;
 }
 function captureFeed(desk){
-  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.slice()]));
+  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.map(card=>({...card,origin:desk.defaults[kind].cached?'Cached':'Live'}))]));
 }
 function feedItems(kind){
   const today=dayKey(),now=localMinute(new Date());
@@ -73,7 +73,7 @@ function feedItems(kind){
       news?'School news':kind==='groups'?'Student group':kind==='regional'?'Regional event':'Campus event';
     const when=job||aid?date?'Apply by '+date:'Check deadline':news?'Published '+date:c.time;
     const plan=`<button class="inline" data-action="planResult" data-kind="${actionKey}" data-index="${i}">Plan</button>`;
-    batch.push({tab,title:c.name,label:name+' · '+when,text:c.description,source:new URL(c.url).hostname,
+    batch.push({tab,title:c.name,label:name+' · '+when,text:c.description,origin:c.origin,source:c.origin+' · '+new URL(c.url).hostname,
       location:c.location!=='Location not listed'?c.location:'',url:c.url,date,
       actions:feedLink(c.url,job||aid&&c.verified?'Apply':'Source')+(job||aid||news?'':mapButton(c,actionKey,i))+(news?'':plan)});
   }
@@ -114,7 +114,7 @@ function dailyItems(){
     const title=sourceTitleKey(item.title),url=item.url&&sourceURLKey(item.url);
     if(names.has(title)||url&&urls.has(url))return;
     names.add(title);if(url)urls.add(url);
-    items.push(item);
+    items.push({...item,origin:item.origin||(item.label==='Resource search'||item.label==='Job board'?'Search link':'Local')});
   }
   // Give actual commitments and study actions room before mixing in external opportunities.
   const yours=buckets.shift();
@@ -128,13 +128,17 @@ function feedBody(){
   const stamps=Object.values(deskSources?.defaults||{}).map(state=>state.checkedAt||0);
   const stamp=Math.max(0,...stamps);
   const sources=[feed.updates,feed.regional].filter(x=>x?.mode==='live').length;
-  const status=feed.loading&&!stamp?'Finding new items for you…':stamp?sourceStamp({checkedAt:stamp})+
-    (sources===1?' · Only one feed returned results.':''):isFile()?'Your plan and resources':feed.day?'Saved resources · Live updates unavailable':'Your plan and resources';
+  const counts=['Live','Cached','Local','Search link'].flatMap(origin=>{
+    const n=items.filter(x=>x.origin===origin).length;
+    return n?[n+' '+origin.toLowerCase()+(origin==='Search link'&&n!==1?'s':'')]:[];
+  }).join(' · ');
+  const status=feed.loading&&!stamp?'Finding new items for you…':stamp?'Updated '+new Date(stamp).toTimeString().slice(0,5)+
+    (sources===1?' · Only one feed returned results.':''):isFile()?'Your plan and resources':feed.day?'Live updates unavailable':'Your plan and resources';
   const tabs=[['all','All'],['study','Study'],['updates','Campus'],['regional','Region'],['jobs','Career'],['admissions','Admissions']];
   return `<div class="row feed-controls"><div class="feed-tabs">${tabs.map(([k,title])=>{
     const count=k==='all'?items.length:items.filter(c=>c.tab===k).length;
     return count||feedFilter===k?`<button data-action="feedTab" data-key="${k}" aria-pressed="${feedFilter===k}">${title} <span>${count}</span></button>`:'';
-  }).join('')}</div><small role="status">${status}</small></div>
+  }).join('')}</div><small role="status">${status} · ${counts}</small></div>
     <div class="bulletins">${cards.map(c=>`<article class="bulletin ${c.tab==='study'?'personal':c.tab}">
       <small class="feed-tag">${icon(discoveryTypes[c.tab]?.icon||'quill',16)}${esc(c.label)}</small>
       <h3>${esc(c.title)}</h3>${c.source?`<small>${esc([c.source,c.location].filter(Boolean).join(' · '))}</small>`:''}

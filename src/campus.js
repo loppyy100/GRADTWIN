@@ -64,12 +64,10 @@ async function loadCampusPhotos(force=false){
   if(profile.work.photo||!force&&(photos||!profile.work.daily||isFile())||!window.location)return;
   const state=photos={items:[],loading:true};
   const school=profile.school.replace(/["|]/g,' ').trim();
-  const hit=/^HIT$|harbin institute of technology|哈尔滨工业大学|哈工大/i.test(school)&&!/shenzhen|weihai|深圳|威海/i.test(school);
-  if(hit)state.items.push({src:'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Main_Building_HIT.jpg/1280px-Main_Building_HIT.jpg',title:'File:Main Building HIT.jpg',author:'Mike hangzhou',license:'CC BY-SA 4.0'});
   refreshCover();
   try{
     const query=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrnamespace:'6',gsrlimit:'20',
-      gsrsearch:'"'+(hit?'Harbin Institute of Technology':school)+'" filetype:bitmap',prop:'imageinfo',iiprop:'url|size|extmetadata',
+      gsrsearch:'"'+school+'" filetype:bitmap',prop:'imageinfo',iiprop:'url|size|extmetadata',
       iiextmetadatafilter:'Artist|LicenseShortName',iiurlwidth:'1280'});
     const response=await fetch('https://commons.wikimedia.org/w/api.php?'+query,{credentials:'omit',signal:AbortSignal.timeout(9500)});
     const data=await response.json();

@@ -421,7 +421,7 @@ test('Judge mode runs without a personal profile or key and displays a loading s
   assert.match(ui.el('#utility').innerHTML,/Try demo/);
   ui.sampleWorkspace();
   assert.match(ui.body.innerHTML,/Sample workspace/);
-  assert.doesNotMatch(ui.body.innerHTML,/google\.com\/search|bing\.com\/search/);
+  assert.match(ui.body.innerHTML,/Resource search/);
   const pending=ui.searchCampus('groups','AI');
   assert.match(ui.body.innerHTML,/Searching for student groups/);
   await pending;
@@ -1317,7 +1317,7 @@ test('Career Radar loads postings on arrival, keeps the draft separate and never
   assert.match(ui.body.innerHTML,/Checking current listings/);
   assert.doesNotMatch(ui.body.innerHTML,/Saved postings|jobs\.apple\.com/);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(searches,[{kind:'jobs',country:'China',topic:'Algorithm engineer',major:'Artificial Intelligence',graduate:false,refresh:false,day:logic.dayKey()}]);
+  assert.deepEqual(searches,[{kind:'jobs',country:'China',topic:'Algorithm engineer',major:'Artificial Intelligence',graduate:false,refresh:false,day:logic.dayKey(),role:'Algorithm engineer',year:'2',duration:'4',goals:['study','career','events','resume']}]);
   assert.match(ui.el('#search-results').innerHTML,/Example · AI intern/);
   const saved=structuredClone(ui.profile());
   ui.el('#discovery-query').value='Algorithms for graphics';
@@ -1406,10 +1406,8 @@ test('Admission comparison isolates the supplied brief and rejects incomplete mo
   assert.match(features.localChecklist('Transcript and references','Transcript attached'),/Only in the criteria · Reference/);
   const ui=await openPreview();
   ui.navigate('admissions');
-  assert.match(ui.body.innerHTML,/studyathit\.hit\.edu\.cn/);
-  const cards=ui.body.innerHTML.split('class="tracker program-card"').slice(1);
-  assert.ok(cards.length);
-  for(const card of cards){assert.match(card,/Curated · .*Check deadline/);assert.doesNotMatch(card,/Apply by/);}
+  assert.match(ui.body.innerHTML,/Search · Program requirements/);
+  assert.doesNotMatch(ui.body.innerHTML,/class="tracker program-card"|Apply by|Curated/);
   assert.equal(ui.profile().work.applications?.length||0,0);
   click(ui,'newProgram');
   assert.match(ui.modal.innerHTML,/id="application-form"/);
@@ -2004,7 +2002,7 @@ test('School directory search finds individual groups beyond the first snippet a
         ...names.map(n=>'- ['+n+'](https://example.org)'),names[1],'Email us'].join('\n');
       return Response.json({results:[entry,{...entry,url:'https://unrelated.edu/clubs',raw_content:'Another College Club'}]});
     });
-    assert.ok(requested.some(q=>q.includes('site:'+site)));
+    assert.ok(requested.some(q=>q.includes(p.school)&&q.includes(p.country)));
     assert.equal(result.cards.length,20);
     assert.deepEqual(result.cards.map(c=>c.name),names);
     assert.ok(result.cards.every(c=>c.time==='Check next meeting'&&c.url.includes(site)));
@@ -2069,7 +2067,7 @@ test('Expired and closed sources never survive search or cached Apply links',asy
   const ui=await studentDesk(personas[0],q=>Response.json({mode:'live',cards:[{...sampleSource(q),name:'Gallery assistant · applications closed'}]}));
   await ui.sourceState().pending;
   assert.ok(!ui.dailyItems().some(c=>c.title.includes('Gallery assistant')));
-  assert.equal(ui.jobCards().length,0);assert.ok(ui.programResults().every(c=>c.seeded));
+  assert.equal(ui.jobCards().length,0);assert.equal(ui.programResults().length,0);
 });
 
 test('Admissions only carries official closing evidence into the shortlist',async()=>{
@@ -2128,19 +2126,20 @@ test('Guest files restore across a fresh tab, and leave storage after exit',asyn
   assert.equal(indexed.size,0);
 });
 
-test('Campus and admissions show relevant, labeled directory records offline with separate search links',async()=>{
-  for(const p of personas){
+test('No persona receives invented listings when providers are unavailable',async()=>{
+  for(const p of [...personas,...newFields]){
     const ui=await studentDesk(p,q=>Response.json({mode:'unavailable'}));await ui.sourceState().pending;
     for(const kind of ['events','groups','admissions']){
       const cards=kind==='admissions'?ui.programResults():ui.resultList(kind);
-      assert.ok(cards.length>0);assert.ok(cards.every(c=>c.seeded&&c.location===p.school));
-      if(kind==='events')assert.ok(cards.every(c=>c.time>=logic.dayKey()));
+      assert.equal(cards.length,0);
       ui.navigate(kind==='admissions'?'admissions':'campus');
       if(kind==='groups')click(ui,'search',{kind});
-      assert.match(ui.body.innerHTML,/curated/);
-      assert.ok(cards.length+(ui.body.innerHTML.match(/Search · /g)||[]).length+(ui.body.innerHTML.match(/University resources|Campus events calendar|Program requirements|Clubs and student life|Scholarships and financial aid/g)||[]).length>=15);
+      assert.doesNotMatch(ui.body.innerHTML,/curated|seeded|class="tracker program-card"|class="result-card"/i);
+      assert.match(ui.body.innerHTML,/Search links are separate from results/);
+      assert.ok(ui.body.innerHTML.includes(encodeURIComponent(p.school)));
     }
-    assert.equal(JSON.stringify(ui.sourceState().defaults).includes('"seeded":true'),false);
+    assert.equal(ui.jobCards().length,0);
+    assert.ok(ui.dailyItems().every(x=>['Local','Search link'].includes(x.origin)));
   }
   const data=await postSearch(searchEnv,{kind:'groups',country:'Nigeria',school:personas[2].school,refresh:true},async url=>url.includes('tavily')?Response.json({results:[{title:'Nursing Journal Conference',content:'Nursing Association',url:'https://unilag.edu.ng/papers'}]}):modelReply('{"cards":[]}'));
   assert.equal(data.cards.length,0);
@@ -2285,18 +2284,13 @@ test('Wrapped PDF list keeps course versions, rooms and full teacher names throu
   }
 });
 
-test('Submission-week directory coverage is sourced, dated and separate from job results',()=>{
-  const records=runInNewContext(source('src/resources.js')+'\n;campusSeed',{dayKey:()=> '2026-12-16',localMinute:()=> '2026-12-16T12:00'});
-  for(const p of personas)for(const kind of ['events','groups','admissions']){
-    const cards=records(kind,p.school,p.country,'2026-12-16');
-    assert.ok(cards.length>=15,[p.country,kind,cards.length].join(' '));
-    assert.equal(new Set(cards.map(c=>c.name)).size,cards.length);
-    assert.ok(cards.every(c=>c.seeded&&/^https:\/\//.test(c.url)));
-    if(kind==='events'){
-      assert.ok(cards.every((c,i)=>c.time>='2026-12-16'&&(!i||c.time>=cards[i-1].time)));
-      assert.equal(records(kind,p.school,p.country,'2028-01-01').length,0);
-    }
-    if(kind==='admissions')assert.ok(cards.every(c=>c.time==='Check deadline'));
+test('A seeded response cannot enter a real profile, its source cache or the daily feed',async()=>{
+  for(const p of newFields){
+    const ui=await studentDesk(p,q=>Response.json({mode:'live',cards:[{...sampleSource(q),seeded:true}]}));
+    await ui.sourceState().pending;
+    assert.ok(Object.values(ui.sourceState().defaults).every(s=>s.cards.length===0));
+    assert.equal(ui.store.getItem(ui.sourceCacheKey),null);
+    assert.ok(ui.dailyItems().every(x=>!x.url?.includes('example.edu')));
   }
 });
 
