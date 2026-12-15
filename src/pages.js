@@ -193,13 +193,20 @@ function groupedLinks(more=false){
     return `<div class="nav-group"><h2 class="nav-heading">${title}</h2>${items.map(key=>navItem(key)).join('')}</div>`;
   }).join('');
 }
+function authorCredit(){
+  return '<a class="credit" href="https://github.com/loppyy100/GRADTWIN" rel="noopener noreferrer" target="_blank">GradTwin by Tobi Adepoju <span>GitHub ↗</span></a>';
+}
+function siteFooter(){
+  return `<footer class="site-credit">${authorCredit()}<button class="inline" data-action="about">About</button>
+    <button class="inline" data-action="privacy">Privacy</button></footer>`;
+}
 function workspaceNav(){
   const logo=$('#mark').content?.querySelector('svg')?.outerHTML||'';
   const name=firstName();
   const identity=`<span class="initial">${esc(name[0].toUpperCase())}</span><span>${esc(name)}<small>My profile</small></span><span id="profile-pin">${pinBadge()}</span>`;
   return `${navItem('twin','brand',logo+'<span>TOBULUS</span>')}
     <button class="open-menu${mobileTabs.includes(route)||route==='twin'?'':' current-group'}" data-action="menu" aria-haspopup="dialog">${icon('menu',19)}Menu</button>
-    <nav class="desk-nav" aria-label="Pages">${navItem('home')}${groupedLinks()}</nav>
+    <nav class="desk-nav" aria-label="Pages">${navItem('home')}${groupedLinks()}<div class="desk-credit">${authorCredit()}<button class="inline" data-action="about">About</button></div></nav>
     <div class="side-foot">${navItem('profile','identity',identity)}
       <button data-action="aiHelp">${icon('spark',16)}<span id="ai-status">${aiStatus()}</span></button>
     </div>
@@ -222,7 +229,7 @@ function render(){
         ${add?`<button class="${route==='planner'?'secondary':'primary'} compact" data-action="add">${icon('plus',17)} Add item</button>`:''}
         ${route==='planner'?`<button class="primary compact timetable-import" data-action="importSchedule" aria-haspopup="dialog">${icon('upload',19)}Import timetable PDF</button>`:''}</div>
     </header>
-    ${views[route]()}</div>`;
+    ${views[route]()}${siteFooter()}</div>`;
   if(route==='twin'){
     const log=$('#messages');log.scrollTop=log.scrollHeight;
   }
@@ -723,7 +730,9 @@ function pageAction(action,button){
     }
     case 'fieldSearch':searchCampus(campusMode,profile.major);break;
     case 'planResult':planResult(button.dataset.kind,index);break;
-    case 'menu':modal('Menu',`<nav class="page-menu" aria-label="More pages">${navItem('twin')}${groupedLinks(true)}</nav>`);break;
+    case 'about':modal('About GradTwin',`<p>${authorCredit()}</p><p>Plan your semester, study with TOBULUS and prepare for your next career step.</p>
+      <button class="inline" data-action="privacy">Privacy</button>`);break;
+    case 'menu':modal('Menu',`<nav class="page-menu" aria-label="More pages">${navItem('twin')}${groupedLinks(true)}</nav>${siteFooter()}`);break;
     case 'nav':
       if(dialog.open)dialog.close();
       if(['home','planner'].includes(key)&&!['planner','home'].includes(route))selectedDay=dayKey();

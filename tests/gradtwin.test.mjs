@@ -2022,3 +2022,11 @@ test('Guest refresh preserves planner, classes, chat and theme on every deep lin
     assert.equal(next.store.getItem('gradtwin.guest.v1'),null);await next.boot();assert.equal(next.profile(),null);
   }
 });
+
+test('Author and GitHub are visible in navigation, menu, footer and About',async()=>{
+  const ui=await openPreview();
+  const verify=html=>{assert.ok(html.includes('GradTwin by Tobi Adepoju'));assert.ok(html.includes('https://github.com/loppyy100/GRADTWIN'));};
+  verify(ui.el('#utility').innerHTML);verify(ui.body.innerHTML);
+  click(ui,'menu');verify(ui.modal.innerHTML);click(ui,'about');verify(ui.modal.innerHTML);
+  assert.match(ui.modal.innerHTML,/About GradTwin/);
+});
