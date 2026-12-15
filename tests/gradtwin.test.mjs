@@ -366,20 +366,20 @@ test('Tavily precedes Kimi and the model cannot choose a different source link',
     const requests=[];
     const payload=await postSearch(searchEnv,{...discoveryQuery,kind,name:'Private name',age:'88'},async(url,init)=>{
       requests.push({url,body:JSON.parse(init.body)});
-      if(requests.length===1)return tavilyExample();
+      if(url.includes('tavily'))return tavilyExample();
       const name=kind==='jobs'?'Campus · AI Workshop':cardExample.name;
       return modelReply(JSON.stringify({cards:[{...cardExample,name,url:'https://unrelated.example'},{name:'Unsupported',sourceId:9}]}));
     });
-    assert.equal(requests.length,2);
+    assert.equal(requests.length,kind==='jobs'?6:2);
     assert.equal(requests[0].url,'https://api.tavily.com/search');
     assert.match(requests[0].body.query,/China AI/);
     if(kind!=='jobs')assert.match(requests[0].body.query,/Harbin/);
-    assert.ok(requests[1].url.endsWith('/v1/chat/completions'));
+    assert.ok(requests.at(-1).url.endsWith('/v1/chat/completions'));
     assert.doesNotMatch(JSON.stringify(requests),/Private name|88/);
     assert.equal(payload.mode,'live');
     assert.equal(payload.cards.length,1);
     assert.equal(payload.cards[0].url,'https://campus.example/events');
-    assert.equal(payload.cards[0].time,'Fridays at 3 pm');
+    assert.equal(payload.cards[0].time,kind==='jobs'?'Check deadline':'Fridays at 3 pm');
   }
 });
 
@@ -396,7 +396,7 @@ test('Missing keys, failed searches and malformed provider results never create 
     async url=>url.includes('tavily')?tavilyExample():modelReply('invalid'),
     async url=>url.includes('tavily')?tavilyExample():modelReply('{"cards":[]}')
   ]){
-    const data=await postSearch(searchEnv,discoveryQuery,transport);
+    const data=await postSearch(searchEnv,{...discoveryQuery,refresh:true},transport);
     assert.equal(data.mode,'unavailable');
     assert.deepEqual(data.cards,[]);
   }
@@ -1704,4 +1704,57 @@ test('Automatic source preload hydrates six scoped caches and protects them agai
     offline.navigate('career');assert.match(offline.body.innerHTML,/Saved results/);
   }
   assert.equal(JSON.parse(cache).length,3);
+});
+
+test('Career searches broaden, deduplicate, rank, date-filter and paginate real source URLs for each profile',async()=>{
+  for(const p of personas){
+    const queries=[],today=logic.dayKey(),soon=logic.shiftDay(today,4),later=logic.shiftDay(today,8),before=logic.shiftDay(today,-1);
+    const listing=i=>({title:p.role+' intern at Studio '+i,content:'Applications open. Requirements include teamwork. '+p.country+
+      (i===1?' Application deadline '+before:i===2?' Start date '+before:i===3?' Applications are closed.':i===5?' Apply by '+soon:i%2?' Closing date '+later:''),
+      url:'https://jobs.example/'+i});
+    const input={kind:'jobs',country:p.country,major:p.major,topic:p.role,refresh:true};
+    const result=await postSearch(searchEnv,input,async(url,init)=>{
+      if(url.includes('tavily')){
+        const body=JSON.parse(init.body);
+        queries.push(body.query);assert.equal(body.max_results,20);
+        const start=(queries.length-1)*6;
+        return Response.json({results:[...Array.from({length:8},(_,i)=>listing(i+start)),{...listing(5),url:listing(5).url+'?utm_source=feed'}]});
+      }
+      return modelReply('{"cards":[{"sourceId":1,"name":"Unrelated · Artist","description":"Unsubstantiated"}]}');
+    });
+    assert.equal(new Set(queries).size,5);
+    if(p.role==='Artist')assert.match(queries.join(' '),/gallery assistant/);
+    if(p.role==='Nurse')assert.match(queries.join(' '),/clinical placement/);
+    assert.ok(result.cards.length>=20,p.role);
+    assert.equal(new Set(result.cards.map(c=>c.url)).size,result.cards.length);
+    assert.ok(result.cards.every(c=>!['1','2','3'].includes(c.url.split('/').at(-1))&&!c.name.includes('Unrelated')));
+    assert.equal(result.cards[0].time,soon);
+    assert.ok(result.cards.some(c=>c.time==='Check deadline'));
+    let searches=0;
+    const ui=await studentDesk(p,q=>{
+      if(q.kind==='jobs')searches++;
+      return Response.json(q.kind==='jobs'?result:{mode:'unavailable',cards:[]});
+    });
+    await ui.sourceState().pending;
+    ui.navigate('career');
+    assert.equal((ui.body.innerHTML.match(/class="listing"/g)||[]).length,20);
+    click(ui,'moreJobs');
+    assert.equal((ui.el('#search-results').innerHTML.match(/class="listing"/g)||[]).length,result.cards.length);
+    await ui.searchCampus('jobs','Curator','Canada');
+    await ui.searchCampus('jobs','Curator','Canada');
+    assert.equal(searches,2);
+    assert.equal(ui.profile().country,p.country);
+    assert.match(ui.body.innerHTML,/Find opportunities in Canada/);
+    click(ui,'defaultJobs');assert.equal(ui.jobCards().length,result.cards.length);
+  }
+});
+test('Thin career pages keep listings separate from localized board links and adjacent searches',async()=>{
+  for(const [i,p] of personas.entries()){
+    const ui=await studentDesk(p,q=>Response.json({mode:'live',cards:[sampleSource(q)]}));
+    await ui.sourceState().pending;ui.navigate('career');
+    assert.match(ui.body.innerHTML,/1 posting ·/);
+    assert.match(ui.body.innerHTML,[/jobseekers.bahamas.gov.bs/,/www.ncss.cn/,/www.jobberman.com/][i]);
+    assert.match(ui.body.innerHTML,/relatedJob/);
+    assert.equal(ui.jobCards().length,1);
+  }
 });

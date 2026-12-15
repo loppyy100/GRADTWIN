@@ -19,23 +19,45 @@ function discoveryNote(state){
   if(state?.reason)return 'Live search is unavailable. Please retry.';
   return 'Search to see current results.';
 }
+function jobFloor(term,country,count){
+  if(count>=20)return '';
+  const links=jobBoards(term,country,profile.year===profile.duration);
+  const options=relatedRoles(term,term===profile.role?profile.major:'').slice(1,10);
+  return `<div class="tracker board-links"><h3>More ways to find work in ${esc(country)}</h3>
+    <small>Job boards and related searches · separate from the posting count</small>
+    <div class="links">${links.map(([title,url])=>`<a class="inline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)} ↗</a>`).join('')}</div>
+    <div class="links">${options.map((s,i)=>`<button type="button" class="inline" data-action="relatedJob" data-index="${i+1}">${esc(s)}</button>`).join('')}</div></div>`;
+}
 function jobResults(){
-  const state=discoveries.jobs,term=state?.topic||profile.role||profile.major;
-  const cards=jobCards();
-  if(!cards.length){
-    const type=profile.year===profile.duration?'graduate':'internship';
-    const url='https://www.linkedin.com/jobs/search/?keywords='+encodeURIComponent(term+' '+type)+'&location='+encodeURIComponent(profile.country);
-    return `<div class="tracker"><small role="status">${state?.loading?'Checking current listings for '+esc(term)+'…':discoveryNote(state)}</small>
-      <a class="inline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Search LinkedIn for ${esc(term)} · ${esc(profile.country)} ↗</a>
-      <small>You can also paste a posting below to compare it with your résumé.</small></div>`;
-  }
-  return `<div class="row search-status"><h3>Search results</h3><small>${sourceStamp(state)} · Confirm availability with the employer.</small></div>
-    <div class="job-results">${cards.map((c,index)=>`<article class="listing">
+  const state=discoveries.jobs,term=state?.topic||profile.role||profile.major,country=state?.country||profile.country;
+  const cards=jobCards(),limit=state?.limit||20;
+  const foot=jobFloor(term,country,cards.length);
+  if(!cards.length)return `<div class="tracker"><small role="status">${state?.loading?'Checking current listings for '+esc(term)+'…':discoveryNote(state)}</small></div>${foot}`;
+  return `<div class="row search-status"><h3>${cards.length} ${cards.length===1?'posting':'postings'} · ${esc(country)}</h3>
+    <small>${sourceStamp(state)} · Check availability with the employer.</small></div>
+    <div class="job-results">${cards.slice(0,limit).map((c,index)=>`<article class="listing">
       <div><h3><a href="${esc(c.url)}" rel="noopener noreferrer" target="_blank">${esc(c.name)} ↗</a></h3>
-      <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${esc(c.time==='Time not listed'?'Check deadline':c.time)}</small>
+      <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${listedDate(c.time)?'Apply by '+listedDate(c.time):'Check deadline'}</small>
       <p>${esc(c.description)}</p></div>
       <div><button class="inline" data-action="compareListing" data-index="${index}">Compare</button>
-      <button class="inline" data-action="planResult" data-kind="jobs" data-index="${index}">${icon('plus',15)}Plan</button></div></article>`).join('')}</div>`;
+      <button class="inline" data-action="planResult" data-kind="jobs" data-index="${index}">${icon('plus',15)}Plan</button></div></article>`).join('')}</div>
+      ${cards.length>limit?`<button class="more-feed" data-action="moreJobs">Show more · ${cards.length-limit} left</button>`:''}${foot}`;
+}
+function jobAction(action,button){
+  if(!['moreJobs','relatedJob','defaultJobs'].includes(action))return false;
+  const state=discoveries.jobs;
+  if(action==='relatedJob'){
+    const term=relatedRoles(state.topic,state.topic===profile.role?profile.major:'')[Number(button.dataset.index)];
+    searchCampus('jobs',term,state.country);return true;
+  }
+  if(action==='defaultJobs'){
+    jobSearchDraft=undefined;discoveries.jobs=deskSources.defaults.jobs;render();return true;
+  }
+  const y=$('.job-results')?.scrollTop||0;
+  state.limit=(state.limit||20)+20;
+  paintSource('jobs',state);
+  if($('.job-results'))$('.job-results').scrollTop=y;
+  return true;
 }
 function compareListing(index){
   const item=jobCards()[index];
@@ -50,8 +72,9 @@ function discoveryForm(kind){
   return `<form class="search-form" id="discover-form" data-kind="${kind}">
     <label class="sr" for="discovery-query">Search ${discoveryTypes[kind].label}</label>
     <input type="search" id="discovery-query" value="${esc(query)}" maxlength="120" placeholder="${example}">
+    ${kind==='jobs'?`<input id="career-country" aria-label="Search country" maxlength="96" value="${esc(discoveries.jobs?.country||profile.country)}" placeholder="Country">`:''}
     <button class="primary compact">${icon('spark',17)}Search</button>
-  </form>`;
+  </form>${kind==='jobs'&&discoveries.jobs!==deskSources?.defaults.jobs?'<button class="inline field-search" data-action="defaultJobs">Back to profile matches</button>':''}`;
 }
 function eventFit(item){
   const stamp=item.time?.match(/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?!\d)/);

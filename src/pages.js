@@ -452,7 +452,7 @@ function compareJob(){
 }
 function careerPage(){
   const w=profile.work;
-  return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(profile.country)}</h2>
+  return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(discoveries.jobs?.country||profile.country)}</h2>
     <button class="inline" data-action="rankCareers">${icon('radar',16)} Explore career matches</button></div>
     ${discoveryForm('jobs')}<div id="search-results" aria-live="polite">${searchCards('jobs')}</div></section>
     <div class="columns balanced">
@@ -634,7 +634,7 @@ async function importProfile(form){
 }
 function pageSubmit(form){
   switch(form.id){
-    case 'discover-form': searchCampus(form.dataset.kind,$('#discovery-query').value);break;
+    case 'discover-form': searchCampus(form.dataset.kind,$('#discovery-query').value,$('#career-country')?.value?.trim()||profile.country);break;
     case 'quick-chat':draftChat($('#quick').value);break;
     case 'chat-form':submitChat($('#chat-text').value.trim());break;
     case 'task-form':saveTask(form);break;
@@ -647,6 +647,7 @@ function pageSubmit(form){
   return true;
 }
 function pageAction(action,button){
+  if(jobAction(action,button))return true;
   if(action==='rankCareers'){showRoles();return true;}
   if(action==='roleJobs'||action==='roleProject'){
     const choice=recommendRoles(profile)[Number(button.dataset.index)];

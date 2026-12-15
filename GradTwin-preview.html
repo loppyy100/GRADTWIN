@@ -1403,6 +1403,16 @@ dialog:has(#schedule-form){width:min(940px,95vw)}
 .task-edit{min-width:0}
 .journal-content details .row{margin-top:8px;overflow-wrap:anywhere}
 
+
+#career-country{flex:.5;max-width:15rem}
+.board-links .links{gap:10px 18px;margin-top:10px}
+.board-links a{overflow-wrap:anywhere}
+.job-results .listing>div:first-child{min-width:0;overflow-wrap:anywhere}
+@media(max-width:620px){
+  .search-form[data-kind=jobs]{flex-wrap:wrap}
+  .search-form[data-kind=jobs] #discovery-query{flex:1 0 100%}
+  .search-form #career-country{max-width:none;flex:1}
+}
 </style>
 </head>
 <body>
@@ -2533,6 +2543,58 @@ function safeSource(raw){
   }catch{return '';}
 }
 
+// Shared by browser suggestions and server searches. Only search terms live here.
+function relatedRoles(term,major=''){
+  const families=[
+    [/\b(arts?|artists?|painter|illustrat\w*|graphic|design\w*|animation|creative|studio|visual|fine arts?)\b|美术|艺术|设计/i,
+      ['UI artist intern','illustrator','design intern','creative intern','gallery assistant','art teacher assistant','graphic designer','museum education assistant','digital artist']],
+    [/nurs\w*|midwi\w*|medical|health|caregiv\w*|medicine|clinical|护理|医学/i,
+      ['nursing intern','clinical placement','healthcare assistant','student nurse','community health intern','patient services assistant','graduate nurse','hospital volunteer']],
+    [/comput|software|developer|engineer.*(?:ml|ai)|machine learning|data scien|algorithm|informatics|artificial intelligence|\b(cs|ai|ml|web|it)\b|计算机|人工智能|算法|软件/i,
+      ['software engineering intern','junior developer','data analyst intern','AI intern','web developer','QA intern','IT support intern','research assistant']],
+    [/engineer|mechanic|electri|civil|robotic|industrial|工程|机械/i,
+      ['engineering intern','design assistant','graduate engineer','CAD trainee','manufacturing intern','engineering technician','quality assurance trainee']],
+    [/business|market\w*|finance|account\w*|sales|commerce|econom\w*|management|商科|会计|金融/i,
+      ['business analyst intern','operations assistant','marketing intern','finance trainee','accounts assistant','project coordinator','graduate trainee']],
+    [/education|teach\w*|tutor|教育/i,['teaching assistant','education intern','tutor','learning support assistant','curriculum intern','classroom assistant']],
+    [/media|writing|communicat|journalis|literature|english|history|language|新闻|文学/i,['editorial assistant','research intern','content writer','communications intern','copy editor','archive assistant']],
+    [/biolog|chemistry|physics|mathematic|science|research|科学|生物|化学/i,['research intern','laboratory assistant','science tutor','data assistant','research technician']]
+  ];
+  const field=families.find(([pattern])=>pattern.test(term))||families.find(([pattern])=>pattern.test(major));
+  const topic=(term||major).trim();
+  return [...new Set([topic,...(field?.[1]||['intern','assistant','graduate trainee','research assistant','coordinator','entry level'].map(s=>topic+' '+s))])].filter(Boolean);
+}
+function sourceURLKey(url){
+  const parsed=new URL(url);
+  parsed.hash='';
+  for(const key of [...parsed.searchParams.keys()])if(/^(utm_|ref$|trk$|fbclid$|gclid$|source$|trackingId$)/i.test(key))parsed.searchParams.delete(key);
+  parsed.searchParams.sort();
+  return parsed.hostname.replace(/^www\./,'')+parsed.pathname.replace(/\/$/,'')+parsed.search;
+}
+function sourceTitleKey(name){
+  return name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function listedDate(value){
+  const date=typeof value==='string'?value.match(/\b(20\d\d)-(\d\d)-(\d\d)(?=\b|T)/)?.[0]:'';
+  return date&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().startsWith(date)?date:'';
+}
+function jobBoards(term,country,graduate){
+  const q=encodeURIComponent(term+(graduate?' graduate':' internship')),loc=encodeURIComponent(country);
+  const localBoard={
+    Bahamas:['Bahamas Online Skills Bank','https://jobseekers.bahamas.gov.bs/'],
+    China:['National College Student Employment Service','https://www.ncss.cn/student/jobs/internindex.html'],
+    Nigeria:['Jobberman Nigeria','https://www.jobberman.com/jobs'],
+    Canada:['Job Bank Canada','https://www.jobbank.gc.ca/jobsearch/jobsearch?searchstring='+q],
+    'United Kingdom':['Find a job','https://findajob.dwp.gov.uk/search?q='+q],
+    'United States':['USAJOBS','https://www.usajobs.gov/Search/Results?k='+q],
+    India:['Internshala','https://internshala.com/internships/']
+  }[country];
+  return [Array.isArray(localBoard)&&localBoard,
+    ['Search LinkedIn for '+term+' · '+country,'https://www.linkedin.com/jobs/search/?keywords='+q+'&location='+loc],
+    ['Indeed · '+country,'https://www.indeed.com/jobs?q='+q+'&l='+loc],
+    ['Search employer career pages','https://www.google.com/search?q='+q+'+'+loc+'+careers+apply']
+  ].filter(Boolean);
+}
 
 
 // Shared by the review form and the API. Exclude profile metadata and pasted job ads.
@@ -3024,7 +3086,7 @@ function sourceHash(value){
 function sourceQuery(kind,topic,country=profile.country){
   const {major,school,role,year,duration}=profile;
   const base={kind,country,day:dayKey()};
-  if(kind==='jobs')return {...base,topic:topic||role||major,major,graduate:year===duration};
+  if(kind==='jobs')return {...base,topic:topic||role||major,major:topic&&topic!==(role||major)?'':major,graduate:year===duration};
   if(kind==='regional')return {...base,topic:regionalName(),major};
   return {...base,school,topic:topic??major,major};
 }
@@ -3180,23 +3242,45 @@ function discoveryNote(state){
   if(state?.reason)return 'Live search is unavailable. Please retry.';
   return 'Search to see current results.';
 }
+function jobFloor(term,country,count){
+  if(count>=20)return '';
+  const links=jobBoards(term,country,profile.year===profile.duration);
+  const options=relatedRoles(term,term===profile.role?profile.major:'').slice(1,10);
+  return `<div class="tracker board-links"><h3>More ways to find work in ${esc(country)}</h3>
+    <small>Job boards and related searches · separate from the posting count</small>
+    <div class="links">${links.map(([title,url])=>`<a class="inline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)} ↗</a>`).join('')}</div>
+    <div class="links">${options.map((s,i)=>`<button type="button" class="inline" data-action="relatedJob" data-index="${i+1}">${esc(s)}</button>`).join('')}</div></div>`;
+}
 function jobResults(){
-  const state=discoveries.jobs,term=state?.topic||profile.role||profile.major;
-  const cards=jobCards();
-  if(!cards.length){
-    const type=profile.year===profile.duration?'graduate':'internship';
-    const url='https://www.linkedin.com/jobs/search/?keywords='+encodeURIComponent(term+' '+type)+'&location='+encodeURIComponent(profile.country);
-    return `<div class="tracker"><small role="status">${state?.loading?'Checking current listings for '+esc(term)+'…':discoveryNote(state)}</small>
-      <a class="inline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Search LinkedIn for ${esc(term)} · ${esc(profile.country)} ↗</a>
-      <small>You can also paste a posting below to compare it with your résumé.</small></div>`;
-  }
-  return `<div class="row search-status"><h3>Search results</h3><small>${sourceStamp(state)} · Confirm availability with the employer.</small></div>
-    <div class="job-results">${cards.map((c,index)=>`<article class="listing">
+  const state=discoveries.jobs,term=state?.topic||profile.role||profile.major,country=state?.country||profile.country;
+  const cards=jobCards(),limit=state?.limit||20;
+  const foot=jobFloor(term,country,cards.length);
+  if(!cards.length)return `<div class="tracker"><small role="status">${state?.loading?'Checking current listings for '+esc(term)+'…':discoveryNote(state)}</small></div>${foot}`;
+  return `<div class="row search-status"><h3>${cards.length} ${cards.length===1?'posting':'postings'} · ${esc(country)}</h3>
+    <small>${sourceStamp(state)} · Check availability with the employer.</small></div>
+    <div class="job-results">${cards.slice(0,limit).map((c,index)=>`<article class="listing">
       <div><h3><a href="${esc(c.url)}" rel="noopener noreferrer" target="_blank">${esc(c.name)} ↗</a></h3>
-      <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${esc(c.time==='Time not listed'?'Check deadline':c.time)}</small>
+      <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${listedDate(c.time)?'Apply by '+listedDate(c.time):'Check deadline'}</small>
       <p>${esc(c.description)}</p></div>
       <div><button class="inline" data-action="compareListing" data-index="${index}">Compare</button>
-      <button class="inline" data-action="planResult" data-kind="jobs" data-index="${index}">${icon('plus',15)}Plan</button></div></article>`).join('')}</div>`;
+      <button class="inline" data-action="planResult" data-kind="jobs" data-index="${index}">${icon('plus',15)}Plan</button></div></article>`).join('')}</div>
+      ${cards.length>limit?`<button class="more-feed" data-action="moreJobs">Show more · ${cards.length-limit} left</button>`:''}${foot}`;
+}
+function jobAction(action,button){
+  if(!['moreJobs','relatedJob','defaultJobs'].includes(action))return false;
+  const state=discoveries.jobs;
+  if(action==='relatedJob'){
+    const term=relatedRoles(state.topic,state.topic===profile.role?profile.major:'')[Number(button.dataset.index)];
+    searchCampus('jobs',term,state.country);return true;
+  }
+  if(action==='defaultJobs'){
+    jobSearchDraft=undefined;discoveries.jobs=deskSources.defaults.jobs;render();return true;
+  }
+  const y=$('.job-results')?.scrollTop||0;
+  state.limit=(state.limit||20)+20;
+  paintSource('jobs',state);
+  if($('.job-results'))$('.job-results').scrollTop=y;
+  return true;
 }
 function compareListing(index){
   const item=jobCards()[index];
@@ -3211,8 +3295,9 @@ function discoveryForm(kind){
   return `<form class="search-form" id="discover-form" data-kind="${kind}">
     <label class="sr" for="discovery-query">Search ${discoveryTypes[kind].label}</label>
     <input type="search" id="discovery-query" value="${esc(query)}" maxlength="120" placeholder="${example}">
+    ${kind==='jobs'?`<input id="career-country" aria-label="Search country" maxlength="96" value="${esc(discoveries.jobs?.country||profile.country)}" placeholder="Country">`:''}
     <button class="primary compact">${icon('spark',17)}Search</button>
-  </form>`;
+  </form>${kind==='jobs'&&discoveries.jobs!==deskSources?.defaults.jobs?'<button class="inline field-search" data-action="defaultJobs">Back to profile matches</button>':''}`;
 }
 function eventFit(item){
   const stamp=item.time?.match(/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?!\d)/);
@@ -6186,7 +6271,7 @@ function compareJob(){
 }
 function careerPage(){
   const w=profile.work;
-  return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(profile.country)}</h2>
+  return `<section class="card job-search"><div class="row"><h2>Find opportunities in ${esc(discoveries.jobs?.country||profile.country)}</h2>
     <button class="inline" data-action="rankCareers">${icon('radar',16)} Explore career matches</button></div>
     ${discoveryForm('jobs')}<div id="search-results" aria-live="polite">${searchCards('jobs')}</div></section>
     <div class="columns balanced">
@@ -6368,7 +6453,7 @@ async function importProfile(form){
 }
 function pageSubmit(form){
   switch(form.id){
-    case 'discover-form': searchCampus(form.dataset.kind,$('#discovery-query').value);break;
+    case 'discover-form': searchCampus(form.dataset.kind,$('#discovery-query').value,$('#career-country')?.value?.trim()||profile.country);break;
     case 'quick-chat':draftChat($('#quick').value);break;
     case 'chat-form':submitChat($('#chat-text').value.trim());break;
     case 'task-form':saveTask(form);break;
@@ -6381,6 +6466,7 @@ function pageSubmit(form){
   return true;
 }
 function pageAction(action,button){
+  if(jobAction(action,button))return true;
   if(action==='rankCareers'){showRoles();return true;}
   if(action==='roleJobs'||action==='roleProject'){
     const choice=recommendRoles(profile)[Number(button.dataset.index)];

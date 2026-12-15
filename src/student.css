@@ -55,3 +55,13 @@
 .task-edit{min-width:0}
 .journal-content details .row{margin-top:8px;overflow-wrap:anywhere}
 
+
+#career-country{flex:.5;max-width:15rem}
+.board-links .links{gap:10px 18px;margin-top:10px}
+.board-links a{overflow-wrap:anywhere}
+.job-results .listing>div:first-child{min-width:0;overflow-wrap:anywhere}
+@media(max-width:620px){
+  .search-form[data-kind=jobs]{flex-wrap:wrap}
+  .search-form[data-kind=jobs] #discovery-query{flex:1 0 100%}
+  .search-form #career-country{max-width:none;flex:1}
+}

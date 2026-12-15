@@ -15,7 +15,7 @@ function sourceHash(value){
 function sourceQuery(kind,topic,country=profile.country){
   const {major,school,role,year,duration}=profile;
   const base={kind,country,day:dayKey()};
-  if(kind==='jobs')return {...base,topic:topic||role||major,major,graduate:year===duration};
+  if(kind==='jobs')return {...base,topic:topic||role||major,major:topic&&topic!==(role||major)?'':major,graduate:year===duration};
   if(kind==='regional')return {...base,topic:regionalName(),major};
   return {...base,school,topic:topic??major,major};
 }
