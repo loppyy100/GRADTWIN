@@ -28,7 +28,7 @@
 .progress li:not(:last-child)::after,.progress .past:not(:last-child)::after{background:var(--line)}
 .progress .dot,.progress .past .dot,.close:hover{background:var(--soft);color:var(--ink)}
 .control,.choice,.control option,dialog,.data-form input,.data-form textarea,.data-form select,#chat-text,.page textarea,.search-form input{background-color:var(--dark);color:var(--ink)}
-.control input::placeholder,.control select:invalid,input::placeholder,textarea::placeholder,#quick-chat input::placeholder{color:#b2a8bf;opacity:1}
+.control input::placeholder,.control select:has(option[value=""]:checked),input::placeholder,textarea::placeholder,#quick-chat input::placeholder{color:#b2a8bf;opacity:1}
 .control:focus-within,#chat-form:focus-within{border-color:var(--peach);box-shadow:0 0 0 3px #ffb37f24}
 .choice:has(:checked){background:var(--soft);border-color:var(--peach)}
 .choice:has(:checked) i,.progress .active .dot,.primary,.page .primary{background:var(--peach);color:#382338;box-shadow:none}

@@ -24,7 +24,7 @@
   & #quick-chat,& #mode-form,& #chat-form,& .data-form :is(input,textarea,select),& .search-form input,& .control,& .control option,& .choice,& .page textarea,& #chat-text,& .forecast-row input[type=number],& #grade-term{
     background-color:white;border-color:#d9ccd9;color:var(--ink);box-shadow:none
   }
-  & input::placeholder,& .control input::placeholder,& .control select:invalid,& textarea::placeholder,& #mode-text::placeholder,& #quick-chat input::placeholder{color:#786b81}
+  & input::placeholder,& .control input::placeholder,& .control select:has(option[value=""]:checked),& textarea::placeholder,& #mode-text::placeholder,& #quick-chat input::placeholder{color:#786b81}
   & .choice:has(:checked),& .year-route button[aria-pressed=true],& .study-mode .session-length button[aria-pressed=true],& .mode-audio button[aria-pressed=true],& .switch button[aria-pressed=true],& .feed-tabs [aria-pressed=true]{
     background:#eedff7;border-color:#ba97d8;color:#5a3777;box-shadow:none
   }

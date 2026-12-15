@@ -75,16 +75,16 @@ function progress() {
 function field(key,label,mark,placeholder,opts={}) {
   const value = draft[key] || '';
   const input = opts.items
-    ? `<select id="${key}" name="${key}" ${opts.disabled?'disabled':''} required>
+    ? `<select id="${key}" name="${key}" ${opts.disabled?'disabled':''} aria-required="true">
         <option value="" disabled ${!value?'selected':''}>${placeholder}</option>
         ${opts.items.map(entry=>{
           const [val,name] = Array.isArray(entry) ? entry : [entry,entry];
           return `<option value="${escapeHTML(val)}" ${val===value?'selected':''}>${escapeHTML(name)}</option>`;
         }).join('')}
        </select>${icon('down',18)}`
-    : `<input type="text" id="${key}" name="${key}" maxlength="${limits[key]||3}" value="${escapeHTML(value)}"
+    : `<input type="text" id="${key}" name="${key}" maxlength="${limits[key]||12}" value="${escapeHTML(value)}"
        placeholder="${escapeHTML(placeholder)}" autocomplete="${key==='name'?'name':'off'}"
-       ${key==='age'?'inputmode="numeric"':''} ${opts.optional?'':'required'}>`;
+       ${key==='age'?'inputmode="numeric"':''} ${opts.optional?'':'aria-required="true"'}>`;
   return `<div class="field">
     <label for="${key}">${label}${opts.optional?' <span>(optional)</span>':''}</label>
     <div class="control">${icon(mark)}${input}</div>

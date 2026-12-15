@@ -2225,3 +2225,12 @@ test('Single-item weeks, AI roles and the milestone title use clear labels',asyn
   ui.navigate('roadmap');click(ui,'milestoneNew');
   assert.match(ui.modal.innerHTML,/Milestone title · Year 2<textarea name="title"/);
 });
+
+test('Setup preserves four-digit age input for validation and only signals errors after submit',async()=>{
+  const ui=uiContext();await ui.boot();ui.showStep(0);
+  assert.match(ui.body.innerHTML,/id="age" name="age" maxlength="12"/);
+  assert.doesNotMatch(ui.body.innerHTML,/aria-invalid|<select[^>]* required/);
+  const form=ui.el('#setup');form.id='setup';form.values=[['age','9999'],['name','Alex'],['country','China']];
+  ui.events.submit({target:form,preventDefault(){}});
+  assert.match(ui.el('#age-error').textContent,/120/);
+});

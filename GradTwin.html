@@ -77,7 +77,7 @@ h1{font-size:clamp(2rem,2.8vw,2.48rem);line-height:1.15;letter-spacing:-.052em;o
 .control>.icon:last-child{right:16px}
 .control select{padding-right:43px}
 .control option{color:var(--ink);background:white}
-.control input::placeholder,.control select:invalid{color:#738078;opacity:1}
+.control input::placeholder,.control select:has(option[value=""]:checked){color:#738078;opacity:1}
 .control:hover{border-color:#adb2ca}
 .control:focus-within{border-color:var(--focus);box-shadow:0 0 0 4px #1d67461a}
 .control:focus-within>.icon{color:var(--focus)}
@@ -443,7 +443,7 @@ dialog::backdrop{background:#10282177;backdrop-filter:blur(4px)}
 .progress li:not(:last-child)::after,.progress .past:not(:last-child)::after{background:var(--line)}
 .progress .dot,.progress .past .dot,.close:hover{background:var(--soft);color:var(--ink)}
 .control,.choice,.control option,dialog,.data-form input,.data-form textarea,.data-form select,#chat-text,.page textarea,.search-form input{background-color:var(--dark);color:var(--ink)}
-.control input::placeholder,.control select:invalid,input::placeholder,textarea::placeholder,#quick-chat input::placeholder{color:#b2a8bf;opacity:1}
+.control input::placeholder,.control select:has(option[value=""]:checked),input::placeholder,textarea::placeholder,#quick-chat input::placeholder{color:#b2a8bf;opacity:1}
 .control:focus-within,#chat-form:focus-within{border-color:var(--peach);box-shadow:0 0 0 3px #ffb37f24}
 .choice:has(:checked){background:var(--soft);border-color:var(--peach)}
 .choice:has(:checked) i,.progress .active .dot,.primary,.page .primary{background:var(--peach);color:#382338;box-shadow:none}
@@ -1309,7 +1309,7 @@ dialog:has(#schedule-form){width:min(940px,95vw)}
   & #quick-chat,& #mode-form,& #chat-form,& .data-form :is(input,textarea,select),& .search-form input,& .control,& .control option,& .choice,& .page textarea,& #chat-text,& .forecast-row input[type=number],& #grade-term{
     background-color:white;border-color:#d9ccd9;color:var(--ink);box-shadow:none
   }
-  & input::placeholder,& .control input::placeholder,& .control select:invalid,& textarea::placeholder,& #mode-text::placeholder,& #quick-chat input::placeholder{color:#786b81}
+  & input::placeholder,& .control input::placeholder,& .control select:has(option[value=""]:checked),& textarea::placeholder,& #mode-text::placeholder,& #quick-chat input::placeholder{color:#786b81}
   & .choice:has(:checked),& .year-route button[aria-pressed=true],& .study-mode .session-length button[aria-pressed=true],& .mode-audio button[aria-pressed=true],& .switch button[aria-pressed=true],& .feed-tabs [aria-pressed=true]{
     background:#eedff7;border-color:#ba97d8;color:#5a3777;box-shadow:none
   }
@@ -7808,16 +7808,16 @@ function progress() {
 function field(key,label,mark,placeholder,opts={}) {
   const value = draft[key] || '';
   const input = opts.items
-    ? `<select id="${key}" name="${key}" ${opts.disabled?'disabled':''} required>
+    ? `<select id="${key}" name="${key}" ${opts.disabled?'disabled':''} aria-required="true">
         <option value="" disabled ${!value?'selected':''}>${placeholder}</option>
         ${opts.items.map(entry=>{
           const [val,name] = Array.isArray(entry) ? entry : [entry,entry];
           return `<option value="${escapeHTML(val)}" ${val===value?'selected':''}>${escapeHTML(name)}</option>`;
         }).join('')}
        </select>${icon('down',18)}`
-    : `<input type="text" id="${key}" name="${key}" maxlength="${limits[key]||3}" value="${escapeHTML(value)}"
+    : `<input type="text" id="${key}" name="${key}" maxlength="${limits[key]||12}" value="${escapeHTML(value)}"
        placeholder="${escapeHTML(placeholder)}" autocomplete="${key==='name'?'name':'off'}"
-       ${key==='age'?'inputmode="numeric"':''} ${opts.optional?'':'required'}>`;
+       ${key==='age'?'inputmode="numeric"':''} ${opts.optional?'':'aria-required="true"'}>`;
   return `<div class="field">
     <label for="${key}">${label}${opts.optional?' <span>(optional)</span>':''}</label>
     <div class="control">${icon(mark)}${input}</div>

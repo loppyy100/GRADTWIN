@@ -68,7 +68,7 @@ h1{font-size:clamp(2rem,2.8vw,2.48rem);line-height:1.15;letter-spacing:-.052em;o
 .control>.icon:last-child{right:16px}
 .control select{padding-right:43px}
 .control option{color:var(--ink);background:white}
-.control input::placeholder,.control select:invalid{color:#738078;opacity:1}
+.control input::placeholder,.control select:has(option[value=""]:checked){color:#738078;opacity:1}
 .control:hover{border-color:#adb2ca}
 .control:focus-within{border-color:var(--focus);box-shadow:0 0 0 4px #1d67461a}
 .control:focus-within>.icon{color:var(--focus)}
