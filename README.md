@@ -50,7 +50,7 @@ The browser extracts text and grid positions. When **Arrange with TOBULUS** is c
 
 ### From an application to a first job
 
-**Admissions** is available before profile setup and inside the app. A student profile automatically starts a search for programs and funding by subject, school and country. Change the subject or destination to search again. Check dates and eligibility on the source page before applying.
+**Admissions** is available before profile setup and inside the app. When automatic updates are on, opening Admissions with a profile starts a search for programs and funding by subject, school and country. Change the subject or destination to search again. Check dates and eligibility on the source page before applying.
 
 **Check requirements** sends only the criteria and qualification notes you enter to Kimi when you request a live comparison. Leave out identifiers. The offline comparison just checks document terms. Neither version makes admissions decisions. The shortlist stores up to twelve links with document status and optional dates. Before setup, the shortlist stays in the current draft. Continue profile setup to save it.
 
@@ -79,7 +79,7 @@ The server reads `KIMI_API_KEY` (or `MOONSHOT_API_KEY`), `TAVILY_API_KEY`, `KIMI
 
 ### Job suggestions and campus photos
 
-With automatic updates on, profile creation and sign-in start a search for the target role, major, country and graduation stage. Career Radar shows up to 20 results at a time. Edit the role or country to try a different search. Your school, résumé, name and grades stay out of the job search. **Compare** opens an editable draft without changing your target role.
+With automatic updates on, opening Career Radar starts a search for the target role, major, country and graduation stage. Career Radar shows up to 20 results at a time. Edit the role or country to try a different search. Your school, résumé, name and grades stay out of the job search. **Compare** opens an editable draft without changing your target role.
 
 A posting with no explicit closing date says **Check deadline**. Check eligibility, opening status and the deadline on the employer’s page. Thin results include separate job boards and adjacent searches. Neither counts as a posting.
 
@@ -87,7 +87,16 @@ On the server, Campus looks for landscape photos on [Wikimedia Commons](https://
 
 ### Daily search and maps
 
-With both providers configured, a cold sign-in starts six background requests for jobs, university news, regional updates, events, groups and admissions. This can use up to 22 Tavily searches and six Kimi summaries. Search inputs include the relevant subject, region, country and school. Public results are cached in this browser per profile for up to three days. After 30 minutes they can refresh in the background. Refreshing or changing search terms can use more quota. Personal study actions and grade alerts are computed locally.
+With automatic updates on, Home starts two searches for school and regional updates and requests flashcards. Each search can also request a Kimi summary. Career Radar, Campus events, Campus groups and Admissions load on their first visit. Coaching suggestions load on the first page that uses them. The guided tour skips these lookups.
+
+The browser reuses results for six hours per profile, including successful searches with no matches. Changes to the major, country, school or relevant preferences can start a new search. Saved public results may remain available for up to three days if a search fails. Expired opportunities are filtered again before display.
+
+### Controlling provider usage
+
+- `PRELOAD_ENABLED` defaults to `true`. Set it to `false` in the server environment and restart or redeploy to serve discovery, flashcards and coaching suggestions from cache only. If the cache is empty the student still has local practice, planner actions and directory links. Manual discovery searches also use cache only. Deliberate chat, timetable, interview and résumé requests can still spend credits.
+- Each warm server process keeps a bounded six-hour cache for public searches and profile-based suggestions. Matching requests share work in progress. Private chat, timetable uploads and personal review text are excluded. A cold start, redeploy or second instance can have a separate empty cache.
+- Each IP starts with 30 tokens per process and regains one every two minutes. A request spends one token when it first contacts a provider, even if a search uses several query variants. Cache hits are free. When the bucket empties, uncached requests get HTTP 429 with a `Retry-After` header.
+- Provider logs contain the endpoint and numeric counts for cache hits, misses, outbound attempts, Tavily calls and Kimi calls. Use the outbound counts to measure usage. A request that joins one already in progress is counted as a hit.
 
 The feed includes recent announcements, upcoming opportunities and actions based on your planner and grades. The available results depend on current published sources. Directories and practice prompts remain available when a provider is unavailable.
 
@@ -112,7 +121,7 @@ Use **Attach → Prepare email**. Check the instructor address, subject and sele
 
 ## Demo path
 
-- **Home** starts with a 15-card deck for art, nursing, business, engineering, computer science or machine learning. Other subjects start with course prompts. With automatic updates on, Kimi can generate a deck from major and year, cached for 30 days. **New card** saves a personal question and answer. Online, **Quiz me** sends the question without the answer.
+- **Home** starts with local practice prompts or a saved deck. With automatic updates on, Kimi can generate up to 20 cards from your major, year, program length, course titles, goals and target role. The deck is reused for six hours. **New card** saves a personal question and answer. Online, **Quiz me** sends the question without the answer.
 - **TOBULUS** can tutor, quiz and help plan a week. Choose a starter or type a question, then press Send. Messages include study context, goals, skills and upcoming tasks. The profile name, age and school fields are excluded from the automatic chat context. Don’t enter sensitive information in chat. The latest 12 exchanges are kept in the workspace. Up to six previous exchanges provide context for a new answer.
 - **Planner** supports classes, exams, assignments, tasks, study blocks, weekly repeats and in-tab reminders. Desktop alerts depend on browser support and permission. Use the calendar file for reminders after closing the page.
 - **Grades** tracks subjects by term. Set your scale, GPA target and topic goal under **Scale & targets**. Defaults are 4.0, 3.50 and 75%. You can include previous GPA and credits once for earlier terms. Avoid entering the same credits twice. The confirmed GPA weights final subject points by credits, including zeros. The estimate adds in-progress subjects with points. Pending grades and zero-credit courses are excluded. The goal calculation includes all in-progress credits. The latest score for each topic determines its review flag. A percentage alone never converts to GPA points. Enter course points using your university’s rules and mark them final when confirmed. Updates are calculated from your entries. There is no connection to the university gradebook.
@@ -144,7 +153,7 @@ The illustrations, hip-hop instrumental, loading animation and fonts work offlin
 
 ### Check deployed results
 
-After Vercel deploys, run `python3 scripts/verify-personas.py` or `python3 scripts/verify-personas.py 390` for a phone viewport. This optional check uses PySide6 WebEngine and live provider quota. It signs in as three temporary guest students and reports rendered counts and update status. A missing source timestamp or a page with fewer than 15 items produces a nonzero exit. The offline regression suite uses simulated search responses and timetable samples in `tests/fixtures`.
+Use `npm test` for offline checks with simulated provider responses and the timetable samples in `tests/fixtures`. To check one live guest after deployment, open Home, wait for the first results, then reload once. The reload should reuse the saved profile and make zero preload requests. The separate `scripts/verify-personas.py` script uses three live guests and consumes provider quota.
 
 ## Architecture
 
