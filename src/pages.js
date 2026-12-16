@@ -229,6 +229,13 @@ function workspaceNav(){
 }
 function render(){
   if (!profile||editing)return;
+  if(tourStep<0){
+    const kind=route==='career'?'jobs':route==='campus'?campusMode:route==='admissions'?'admissions':'';
+    if(kind&&deskSources?.defaults[kind]===(kind==='admissions'?admissionsState:discoveries[kind]))
+      warmSources(false,[kind]);
+    if(generatedSubject&&['career','planner','grades','library','roadmap','resume','panel','interview'].includes(route))
+      prepareGuidance(generatedSubject,studyContext(),true);
+  }
   root.classList.add('inside');
   root.querySelector('.workspace').setAttribute('aria-label',sections[route][0]);
   document.title=sections[route][0]+' · GradTwin';

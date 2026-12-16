@@ -142,43 +142,52 @@ function broadenJobs(desk){
     if(!desk.pending){captureFeed(desk);storeSources(desk);drawFeed();}
   }).finally(()=>{if(state.attempt===attempt)desk.expanding=null;});
 }
-function warmSources(force=false){
+function warmSources(force=false,requested=['updates','regional']){
   if(!profile?.work||editing||isFile()||!window.location||!force&&(!profile.work.daily||document.visibilityState==='hidden'))return;
   prepareSources();
   const desk=deskSources;
-  if(desk.pending)return desk.pending;
   const now=Date.now(),today=dayKey();
-  const kinds=sourceKinds.filter(kind=>{
-    if(!profile.work.daily&&!['updates','regional'].includes(kind))return false;
-    const state=desk.defaults[kind];
-    if(desk.day!==today){
+  if(desk.day!==today){
+    for(const kind of sourceKinds){
+      const state=desk.defaults[kind];
       state.cards=cleanCards(state.cards,kind);
-      desk.defaults[kind].limit=20;
+      state.limit=20;
     }
+    desk.day=today;captureFeed(desk);
+  }
+  const kinds=requested.filter(kind=>{
+    const state=desk.defaults[kind];
+    if(!state||state.loading)return false;
     if(now-(state.checkedAt||0)<sourceLifetime)return false;
     return !state.attempt||now-state.attempt>=120000;
   });
-  if(!kinds.length)return;
-  if(desk.day!==today)captureFeed(desk);
-  desk.day=today;feed.loading=true;
-  const requests=kinds.map(async kind=>{
+  if(!kinds.length)return desk.pending;
+  const home=kinds.some(k=>k==='updates'||k==='regional');
+  if(home)feed.loading=true;
+  const requests=kinds.map(kind=>{
     const state=desk.defaults[kind];
     state.loading=true;state.attempt=now;
     if(!state.cards.length)paintSource(kind,state);
-    const result=await requestSources({...sourceQuery(kind),refresh:force});
-    if(desk!==deskSources)return;
-    Object.assign(state,result,{loading:false,mixed:false});
-    if(result.reason&&state.cards.length)state.cached=true;
-    paintSource(kind,state);
-    if(kind==='jobs')broadenJobs(desk);
+    return state.pending=requestSources({...sourceQuery(kind),refresh:force}).then(result=>{
+      if(desk!==deskSources)return;
+      Object.assign(state,result,{loading:false,mixed:false});
+      if(result.reason&&state.cards.length)state.cached=true;
+      paintSource(kind,state);
+      if(kind==='jobs')broadenJobs(desk);
+    });
   });
-  drawFeed();
-  desk.pending=Promise.allSettled(requests).then(()=>{
+  if(home)drawFeed();
+  // A quick tab change must not wait for Home, or start a second copy of its searches.
+  const batch=Promise.allSettled(requests).then(()=>{
     if(desk!==deskSources)return;
-    desk.pending=null;feed.loading=false;feed.day=today;
-    captureFeed(desk);storeSources(desk);drawFeed();
+    if(home){feed.loading=false;feed.day=today;}
+    storeSources(desk);
+    if(!feed.loading){captureFeed(desk);drawFeed();}
   });
-  return desk.pending;
+  const pending=Promise.allSettled([desk.pending,batch]).then(()=>{
+    if(desk.pending===pending)desk.pending=null;
+  });
+  return desk.pending=pending;
 }
 // Search results cannot replace a student's default feed or a more recent custom query.
 function manualSource(input){

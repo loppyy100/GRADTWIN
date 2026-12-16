@@ -72,7 +72,8 @@ function guidanceLine(field){
 function guidanceSlot(field){
   return `<div data-guidance="${field}">${guidanceLine(field)}</div>`;
 }
-function prepareGuidance(state,context){
+function prepareGuidance(state,context,load=false){
+  if(state.guide||state.guiding)return;
   const {id,work,enabled}=state;
   const years=Number(profile.duration)-Number(profile.year)+1;
   const cache=work.guidance;
@@ -81,7 +82,7 @@ function prepareGuidance(state,context){
     if(state.guide){state.guideCached=true;return;}
   }
   delete work.guidance;
-  if(!enabled)return;
+  if(!enabled||!load)return;
   const brief=JSON.stringify({...context,school:profile.school,country:profile.country});
   state.guiding=askKimi({activity:'guidance',brief,years}).then(({data,cached,checkedAt})=>{
     if(generatedSubject!==state||profile?.work!==work||!work.daily)return;

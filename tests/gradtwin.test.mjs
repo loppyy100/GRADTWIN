@@ -853,7 +853,7 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
   ui.sampleWorkspace();
   assert.match(ui.el('#feed-body').innerHTML,/Finding new/);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(calls.map(c=>c.kind).sort(),['admissions','events','groups','jobs','regional','updates']);
+  assert.deepEqual(calls.map(c=>c.kind).sort(),['regional','updates']);
   assert.doesNotMatch(JSON.stringify(calls),/Alex|Overfitting|subjects|grades|Machine learning/);
   assert.equal(calls.find(c=>c.kind==='updates').school,'Harbin Institute of Technology');
   assert.equal(calls.find(c=>c.kind==='regional').school,undefined);
@@ -870,12 +870,12 @@ test('Daily feed runs on visible Home, filters, plans and degrades per section w
   assert.equal(ui.el('#task-form [name=time]').value,'16:10');
   click(ui,'close');
   ui.navigate('grades');ui.navigate('home');await ui.loadFeed();
-  assert.equal(calls.length,6);
+  assert.equal(calls.length,2);
   click(ui,'feedSettings');submitPanel(ui,'feed-form',{region:'New City'});
   await ui.loadFeed();
-  assert.equal(calls.length,6);
+  assert.equal(calls.length,2);
   await ui.loadFeed(true);
-  assert.equal(calls.length,8);
+  assert.equal(calls.length,4);
   assert.equal(calls.at(-1).topic,'New City');
 });
 test('Maps use an offline locator for known landmarks and query other public venues only on demand',async()=>{
@@ -1691,21 +1691,24 @@ const personas=[
   {major:'Computer Science',country:'China',role:'Software developer',school:'Harbin Institute of Technology'},
   {major:'Nursing',country:'Nigeria',role:'Nurse',school:'University of Lagos'}
 ];
-async function studentDesk(person,transport,cache){
+async function visitStudentPages(person,transport,cache){
   const ui=uiContext((path,init)=>path==='/api/discover'?transport(JSON.parse(init.body)):Response.json({configured:false}),new URL(site+'/home'));
   if(cache)ui.store.setItem(ui.sourceCacheKey,cache);
   await ui.boot();ui.guestMode();
   ui.setDraft({...student,...person,work:{...logic.newWork(),tourSeen:true}});
   await ui.finish();
+  ui.navigate('career');ui.navigate('campus');
+  click(ui,'search',{kind:'groups'});click(ui,'search',{kind:'events'});
+  ui.navigate('admissions');ui.navigate('home');
   return ui;
 }
 const sampleSource=(query,i=1)=>({...cardExample,name:query.major+' '+query.kind+' '+i,location:query.country,
   time:logic.shiftDay(logic.dayKey(),i),url:'https://example.edu/'+query.kind+'/'+i});
-test('Automatic source preload hydrates six scoped caches and protects them against stale searches and profile switches',async()=>{
+test('Page visits hydrate six scoped caches and protects them against stale searches and profile switches',async()=>{
   let cache;
   for(const person of personas){
     const calls=[];
-    const ui=await studentDesk(person,async q=>{
+    const ui=await visitStudentPages(person,async q=>{
       calls.push(q);return Response.json({mode:'live',cards:[sampleSource(q)]});
     },cache);
     await ui.sourceState().pending;
@@ -1717,14 +1720,14 @@ test('Automatic source preload hydrates six scoped caches and protects them agai
     for(const k of ['events','groups','updates','regional'])assert.equal(ui.resultList(k)[0].location,person.country);
     cache=ui.store.getItem(ui.sourceCacheKey);
     assert.ok(cache);assert.doesNotMatch(cache,/Student Example|work"|messages|skills"/);
-    const cached=await studentDesk(person,()=>assert.fail('fresh results should not refetch'),cache);
+    const cached=await visitStudentPages(person,()=>assert.fail('fresh results should not refetch'),cache);
     for(const route of ['career','admissions','campus','home']){
       cached.navigate(route);
       assert.match(cached.body.innerHTML,/Updated \d\d:\d\d/);
     }
     const old=JSON.parse(cache);
     for(const s of Object.values(old[0].sources))s.checkedAt-=7*3600000;
-    const offline=await studentDesk(person,async()=>{throw Error('fixture outage')},JSON.stringify(old));
+    const offline=await visitStudentPages(person,async()=>{throw Error('fixture outage')},JSON.stringify(old));
     await offline.sourceState().pending;
     assert.equal(offline.jobCards()[0].location,person.country);
     offline.navigate('career');assert.match(offline.body.innerHTML,/Saved results/);
@@ -1757,7 +1760,7 @@ test('Career searches broaden, deduplicate, rank, date-filter and paginate real 
     assert.equal(result.cards[0].time,soon);
     assert.ok(result.cards.some(c=>c.time==='Check deadline'));
     let searches=0;
-    const ui=await studentDesk(p,q=>{
+    const ui=await visitStudentPages(p,q=>{
       if(q.kind==='jobs')searches++;
       if(q.country==='Canada')return Response.json({mode:'live',cards:[{...sampleSource(q),name:'Museum · Curator',location:'Toronto, Canada'}]});
       return Response.json(q.kind==='jobs'?result:{mode:'unavailable',cards:[]});
@@ -1779,7 +1782,7 @@ test('Career searches broaden, deduplicate, rank, date-filter and paginate real 
 });
 test('Thin career pages keep listings separate from localized board links and adjacent searches',async()=>{
   for(const [i,p] of personas.entries()){
-    const ui=await studentDesk(p,q=>Response.json({mode:'live',cards:[sampleSource(q)]}));
+    const ui=await visitStudentPages(p,q=>Response.json({mode:'live',cards:[sampleSource(q)]}));
     await ui.sourceState().pending;ui.navigate('career');
     assert.match(ui.body.innerHTML,/1 posting ·/);
     assert.match(ui.body.innerHTML,[/jobseekers.bahamas.gov.bs/,/www.ncss.cn/,/www.jobberman.com/][i]);
@@ -1791,20 +1794,21 @@ test('Thin career pages keep listings separate from localized board links and ad
 test('Home gives each student actionable items immediately and publishes one stable mixed feed after refresh',async()=>{
   for(const person of personas){
     const release=[];
-    const ui=await studentDesk(person,q=>new Promise(resolve=>{
+    const ui=await visitStudentPages(person,q=>new Promise(resolve=>{
       const cards=Array.from({length:20},(_,i)=>sampleSource(q,i+1));
       if(q.kind==='updates')Object.assign(cards[0],{type:'news',time:logic.dayKey()});
       cards.push({...cards[1],name:'Expired entry',time:logic.shiftDay(logic.dayKey(),-1)});
-      release.push(()=>resolve(Response.json({mode:'live',cards})));
+      const finish=()=>resolve(Response.json({mode:'live',cards}));
+      if(q.kind==='regional')release.unshift(finish);else release.push(finish);
     }));
     const initial=ui.dailyItems().map(c=>c.title).join('|');
     assert.ok(ui.dailyItems().length>=15,person.major);
     assert.equal(release.length,6);
-    for(const finish of release.slice(0,5))finish();
+    for(const finish of release.slice(1))finish();
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(ui.dailyItems().map(c=>c.title).join('|'),initial);
     assert.equal(ui.el('#feed-refresh').disabled,false);
-    release.at(-1)();await ui.sourceState().pending;
+    release[0]();await ui.sourceState().pending;
     const w=ui.profile().work;
     w.tasks.push({id:'week-test',when:logic.shiftDay(logic.dayKey(),3)+'T14:45',kind:'Exam',title:'Studio assessment',done:false});
     w.applications.push({name:'Foundation scholarship',checks:0,url:'https://example.edu/scholarship',deadline:logic.shiftDay(logic.dayKey(),1)});
@@ -1858,7 +1862,7 @@ test('School searches prefer official sources, reject stale or invented dates an
       assert.equal(new URL(cards[0].url).hostname,'college.edu');
       assert.ok(cards.every(c=>!c.url.includes('conferencealerts.com')&&c.time>=day&&c.time!=='2099-11-29'));
     }
-    const ui=await studentDesk(p,q=>Response.json(bank[q.kind]||{mode:'unavailable'}));
+    const ui=await visitStudentPages(p,q=>Response.json(bank[q.kind]||{mode:'unavailable'}));
     await ui.sourceState().pending;
     ui.navigate('campus');assert.equal((ui.body.innerHTML.match(/class="result-card"/g)||[]).length,20);
     click(ui,'search',{kind:'groups'});assert.equal((ui.body.innerHTML.match(/class="result-card"/g)||[]).length,20);
@@ -2074,7 +2078,7 @@ test('Expired and closed sources never survive search or cached Apply links',asy
     assert.equal(expiredSource(label,'jobs','2026-12-15'),true,label);
   assert.equal(expiredSource('Summer 2027','jobs','2026-12-15'),false);
   for(const kind of ['events','admissions','regional'])assert.equal(expiredSource('Registration closed',kind,'2026-12-15'),true);
-  const ui=await studentDesk(personas[0],q=>Response.json({mode:'live',cards:[{...sampleSource(q),name:'Gallery assistant · applications closed'}]}));
+  const ui=await visitStudentPages(personas[0],q=>Response.json({mode:'live',cards:[{...sampleSource(q),name:'Gallery assistant · applications closed'}]}));
   await ui.sourceState().pending;
   assert.ok(!ui.dailyItems().some(c=>c.title.includes('Gallery assistant')));
   assert.equal(ui.jobCards().length,0);assert.equal(ui.programResults().length,0);
@@ -2092,7 +2096,7 @@ test('Admissions only carries official closing evidence into the shortlist',asyn
   assert.equal(data.cards.length,5);
   assert.ok(data.cards.every(c=>c.url.includes('college.edu')));
   for(const c of data.cards)assert.equal(c.time,c.name.endsWith('3')?next:'Check deadline');
-  const ui=await studentDesk(personas[0],q=>Response.json(q.kind==='admissions'?data:{mode:'unavailable'}));
+  const ui=await visitStudentPages(personas[0],q=>Response.json(q.kind==='admissions'?data:{mode:'unavailable'}));
   await ui.sourceState().pending;ui.navigate('admissions');
   const i=ui.programResults().findIndex(c=>!c.verified);click(ui,'saveProgram',{index:String(i)});
   assert.match(ui.modal.innerHTML,/name="deadline"[^>]+value=""/);
@@ -2138,7 +2142,7 @@ test('Guest files restore across a fresh tab, and leave storage after exit',asyn
 
 test('No persona receives invented listings when providers are unavailable',async()=>{
   for(const p of [...personas,...newFields]){
-    const ui=await studentDesk(p,q=>Response.json({mode:'unavailable'}));await ui.sourceState().pending;
+    const ui=await visitStudentPages(p,q=>Response.json({mode:'unavailable'}));await ui.sourceState().pending;
     for(const kind of ['events','groups','admissions']){
       const cards=kind==='admissions'?ui.programResults():ui.resultList(kind);
       assert.equal(cards.length,0);
@@ -2170,7 +2174,7 @@ test('Snippets and TOBULUS strip HTML, markdown tables and CSS without losing co
 });
 
 test('English discovery surfaces suppress untranslated cached results',async()=>{
-  const ui=await studentDesk(personas[1],q=>Response.json({mode:'live',cards:[{...sampleSource(q),description:'学校活动'}]}));
+  const ui=await visitStudentPages(personas[1],q=>Response.json({mode:'live',cards:[{...sampleSource(q),description:'学校活动'}]}));
   await ui.sourceState().pending;
   for(const s of Object.values(ui.sourceState().defaults))assert.equal(s.cards.length,0);
   assert.ok(ui.dailyItems().every(t=>!t.text.includes('学校活动')));
@@ -2199,7 +2203,7 @@ test('Assessment substitution stops before any outline while tutoring stays avai
 });
 
 test('An empty planner never implies free time',async()=>{
-  const ui=await studentDesk(personas[0],()=>Response.json({mode:'unavailable'}));
+  const ui=await visitStudentPages(personas[0],()=>Response.json({mode:'unavailable'}));
   const tip=()=>ui.dailyItems().find(c=>c.label.includes('TOBULUS tip')).text;
   assert.doesNotMatch(tip(),/25|free|gap|week looks full/);
   ui.profile().work.tasks.push({when:logic.shiftDay(logic.dayKey(),1)+'T14:00',kind:'Class',title:'Studio'});
@@ -2296,7 +2300,7 @@ test('Wrapped PDF list keeps course versions, rooms and full teacher names throu
 
 test('A seeded response cannot enter a real profile, its source cache or the daily feed',async()=>{
   for(const p of newFields){
-    const ui=await studentDesk(p,q=>Response.json({mode:'live',cards:[{...sampleSource(q),seeded:true}]}));
+    const ui=await visitStudentPages(p,q=>Response.json({mode:'live',cards:[{...sampleSource(q),seeded:true}]}));
     await ui.sourceState().pending;
     assert.ok(Object.values(ui.sourceState().defaults).every(s=>s.cards.length===0));
     assert.equal(ui.store.getItem(ui.sourceCacheKey),null);
@@ -2330,7 +2334,8 @@ test('Personal coaching arrives automatically without private evidence, stays ad
     });
     const ui=uiContext(api,new URL(local+'/home'));await ui.boot();ui.guestMode();
     ui.setDraft({...student,...p,work:{...logic.newWork(),projects:'Private project',tourSeen:true}});
-    await ui.finish();await ui.subjectReady();
+    await ui.finish();await ui.subjectReady();assert.equal(requests.length,1);
+    ui.navigate('library');await ui.subjectReady();
     assert.equal(requests.length,2);assert.doesNotMatch(JSON.stringify(requests),/Private project|Student Example/);
     assert.ok(requests.some(b=>b.school===p.school&&b.country===p.country));
     assert.ok(ui.dailyItems().some(c=>c.text===guide.practice));
@@ -2389,7 +2394,8 @@ test('New fields broaden thin results using generated roles without treating rol
     return Response.json({mode:'live',cached:true,cards:Array.from({length:20},(_,i)=>({...sampleSource(q,i+1),name:'Studio '+i+' · Surveyor'}))});
   },new URL(site+'/home'));
   await ui.boot();ui.guestMode();ui.setDraft({...student,...p,work:{...logic.newWork(),tourSeen:true}});
-  await ui.finish();await ui.subjectReady();await ui.sourceState().pending;await ui.sourceState().expanding;
+  await ui.finish();await ui.subjectReady();assert.equal(sent.length,0);
+  ui.navigate('career');await ui.subjectReady();await ui.sourceState().pending;await ui.sourceState().expanding;
   assert.equal(sent.length,2);assert.deepEqual(sent[1].extraRoles,['Surveyor']);
   assert.equal(ui.jobCards().length,20);assert.equal(ui.jobCards().filter(c=>c.cached).length,19);
   ui.navigate('career');assert.match(ui.body.innerHTML,/Live and cached/);
@@ -2487,4 +2493,33 @@ test('A guest reload makes zero requests with a cached deck, valid feed and empt
   assert.match(next.currentDeck()[1],/Cached/);
   assert.equal(next.sourceState().defaults.regional.reason,'empty');
   assert.equal(next.resultList('updates').length,1);
+});
+
+test('The tour only loads Home and cards, even when students open other tabs while Home is pending',async()=>{
+  const calls=[],release=[];
+  const ui=uiContext(async(path,init)=>{
+    if(!init?.body)return Response.json({configured:true});
+    const {kind,activity,extraRoles}=JSON.parse(init.body);
+    calls.push(extraRoles?'related roles':kind||activity);
+    if(activity)return Response.json({data:activity==='guidance'?makeGuide(student.major):{cards:[['Question?','Answer']]}});
+    if(['updates','regional'].includes(kind))await new Promise(resolve=>release.push(resolve));
+    return Response.json({mode:'unavailable',reason:'empty',cards:[]});
+  },new URL(local+'/home'));
+  await ui.boot();ui.guestMode();ui.setDraft({...student,work:logic.newWork()});
+  await ui.finish();await ui.subjectReady();
+  assert.equal(ui.tour(),0);
+  for(let i=0;i<9;i++)click(ui,'nextTour');
+  assert.deepEqual(calls.sort(),['flashcards','regional','updates']);
+  calls.length=0;
+  ui.navigate('campus');ui.navigate('home');ui.navigate('campus');
+  assert.deepEqual(calls,['events']);
+  click(ui,'search',{kind:'groups'});
+  ui.navigate('admissions');ui.navigate('admissions');
+  assert.deepEqual(calls,['events','groups','admissions']);
+  ui.navigate('career');ui.navigate('career');await ui.subjectReady();
+  assert.deepEqual(calls.slice(3).sort(),['guidance','jobs','related roles']);
+  for(const finish of release)finish();
+  await ui.sourceState().pending;
+  for(const path of ['home','campus','admissions','career'])ui.navigate(path);
+  assert.equal(calls.length,6);
 });

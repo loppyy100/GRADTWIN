@@ -151,6 +151,7 @@ function drawFeed(){
   $('#feed-refresh').disabled=false;
 }
 function loadFeed(refresh=false){
+  if(!refresh&&(route!=='home'||tourStep>=0))return;
   return warmSources(refresh);
 }
 function saveFeed(form){
@@ -170,7 +171,7 @@ function feedAction(action,button){
     case 'feedSettings':modal('Daily feed',`<form class="stack data-form" id="feed-form">
       <p>${esc(profile.school)} · ${esc(profile.country)}</p>
       <label>City or region<input name="region" maxlength="80" placeholder="${esc(regionalName()||profile.country)}" value="${esc(profile.work.region)}"></label>
-      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Automatically check campus life, admissions, jobs, news, school photos, flashcards and coaching ideas</label>
+      <label class="scale-check"><input type="checkbox" name="daily" ${profile.work.daily?'checked':''}> Load news and flashcards on Home. Check jobs, campus life, admissions and coaching ideas when you visit those pages.</label>
       <p>Tavily and Kimi receive the relevant school, region, major, role and country. Kimi receives your year, goals and course titles for flashcards and suggestions. Public results are cached on this device. Keep private addresses out of this field. You can always refresh manually.</p>
       <button class="primary">Save preferences</button></form>`);break;
     case 'feedRecall':deck='';cardNumber=+index;showAnswer=false;updateReview('.index-card');$('#review-deck').scrollIntoView({block:'center'});break;
