@@ -2365,3 +2365,32 @@ test('Location checks work across the country selector and recent publication da
     }))}):modelReply('{"cards":[]}'));
   assert.equal(result.cards.length,1);assert.equal(result.cards[0].time,later);
 });
+
+test('New fields broaden thin results using generated roles without treating role ideas as openings',async()=>{
+  const p={major:'Geodesy',country:'Peru',school:'National University of Engineering',role:'Cartographer'};
+  const sent=[];
+  const ui=uiContext(async(url,init)=>{
+    if(url==='/api/kimi'){
+      if(!init?.body)return Response.json({configured:true});
+      const input=JSON.parse(init.body),guide=makeGuide(p.major);
+      guide.careers[0].role='Surveyor';
+      return Response.json({data:input.activity==='guidance'?guide:{cards:[['A?','B']]}});
+    }
+    const q=JSON.parse(init.body);
+    if(q.kind!=='jobs')return Response.json({mode:'unavailable'});
+    sent.push(q);
+    if(!q.extraRoles)return Response.json({mode:'live',cards:[{...sampleSource(q),name:'A · Cartographer'}]});
+    return Response.json({mode:'live',cached:true,cards:Array.from({length:20},(_,i)=>({...sampleSource(q,i+1),name:'Studio '+i+' · Surveyor'}))});
+  },new URL(site+'/home'));
+  await ui.boot();ui.guestMode();ui.setDraft({...student,...p,work:{...logic.newWork(),tourSeen:true}});
+  await ui.finish();await ui.subjectReady();await ui.sourceState().pending;await ui.sourceState().expanding;
+  assert.equal(sent.length,2);assert.deepEqual(sent[1].extraRoles,['Surveyor']);
+  assert.equal(ui.jobCards().length,20);assert.equal(ui.jobCards().filter(c=>c.cached).length,19);
+  ui.navigate('career');assert.match(ui.body.innerHTML,/Live and cached/);
+  const jobs=await postSearch(searchEnv,{...sent[1],refresh:true},async(url,init)=>{
+    if(!url.includes('tavily'))return modelReply('{"cards":[]}');
+    assert.match(JSON.parse(init.body).query,/Surveyor/);
+    return Response.json({results:[{title:'Surveyor at Field Office',content:'Apply for a vacancy in Peru.',url:'https://example.org/position'}]});
+  });
+  assert.equal(jobs.cards.length,1);assert.equal(jobs.cards[0].name,'Field Office · Surveyor');
+});

@@ -3272,6 +3272,7 @@ function prepareGuidance(state,context){
     work.guidance={id,saved:Date.now(),data:guide};
     persist();
     if(editing)return;
+    broadenJobs(deskSources);
     // Update only the read-only suggestions. Leave open forms and drafts intact.
     for(const slot of document.querySelectorAll('[data-guidance]'))slot.innerHTML=guidanceLine(slot.dataset.guidance);
     if(route==='roadmap'&&!roadRequest&&!dialog.open)render();
@@ -3536,7 +3537,7 @@ function storeSources(desk){
 function sourceStamp(state){
   if(!state?.checkedAt)return '';
   const t=new Date(state.checkedAt);
-  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Cached · Saved results':state.cached?' · Cached':' · Live');
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Cached · Saved results':state.cached?' · Cached':state.mixed?' · Live and cached':' · Live');
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
@@ -3586,6 +3587,27 @@ function paintSource(kind,state){
     $('#search-results').innerHTML=searchCards(kind);
   }
 }
+// Kimi suggests search terms only. Each added posting must pass the same
+// Tavily source checks as the initial search, including country and dates.
+function broadenJobs(desk){
+  const state=desk?.defaults.jobs,guide=activeGuidance();
+  if(!guide||desk!==deskSources||!state?.attempt||state.loading||!profile?.work.daily||
+    state.cards.length>=20||state.broadened===state.attempt||state.reason&&state.reason!=='empty')return;
+  const extraRoles=guide.careers.map(c=>c.role).filter(role=>sourceTitleKey(role)!==sourceTitleKey(state.topic));
+  if(!extraRoles.length)return;
+  const attempt=state.broadened=state.attempt;
+  desk.expanding=requestSources({...sourceQuery('jobs'),extraRoles}).then(result=>{
+    if(desk!==deskSources||state.attempt!==attempt||!result.cards?.length)return;
+    const all=[...state.cards,...result.cards];
+    const live=new Set([...(state.cached?[]:state.cards),...(result.cached?[]:result.cards)].map(c=>sourceURLKey(c.url)));
+    const cards=cleanCards(all,'jobs').map(c=>({...c,cached:!live.has(sourceURLKey(c.url))}));
+    const reused=cards.filter(c=>c.cached).length;
+    Object.assign(state,{cards,mode:'live',live:true,cached:reused===cards.length,mixed:reused>0&&reused<cards.length,
+      reason:'',checkedAt:Math.max(state.checkedAt||0,result.checkedAt)});
+    paintSource('jobs',state);
+    if(!desk.pending){captureFeed(desk);storeSources(desk);drawFeed();}
+  }).finally(()=>{if(state.attempt===attempt)desk.expanding=null;});
+}
 function warmSources(force=false){
   if(!profile?.work||editing||isFile()||!window.location||!force&&(!profile.work.daily||document.visibilityState==='hidden'))return;
   prepareSources();
@@ -3610,9 +3632,10 @@ function warmSources(force=false){
     if(!state.cards.length)paintSource(kind,state);
     const result=await requestSources({...sourceQuery(kind),refresh:force});
     if(desk!==deskSources)return;
-    Object.assign(state,result,{loading:false});
+    Object.assign(state,result,{loading:false,mixed:false});
     if(result.reason&&state.cards.length)state.cached=true;
     paintSource(kind,state);
+    if(kind==='jobs')broadenJobs(desk);
   });
   drawFeed();
   desk.pending=Promise.allSettled(requests).then(()=>{
@@ -3680,7 +3703,7 @@ function jobResults(){
     <small>${sourceStamp(state)} · Check availability with the employer.</small></div>
     <div class="job-results">${cards.slice(0,limit).map((c,index)=>`<article class="listing">
       <div><h3><a href="${esc(c.url)}" rel="noopener noreferrer" target="_blank">${esc(c.name)} ↗</a></h3>
-      <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${listedDate(c.time)?'Apply by '+listedDate(c.time):'Check deadline'}</small>
+      <small>${state.cached||c.cached?'Cached':'Live'} · ${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${listedDate(c.time)?'Apply by '+listedDate(c.time):'Check deadline'}</small>
       <p>${esc(c.description)}</p></div>
       <div><button class="inline" data-action="compareListing" data-index="${index}">Compare</button>
       <button class="inline" data-action="planResult" data-kind="jobs" data-index="${index}">${icon('plus',15)}Plan</button></div></article>`).join('')}</div>
@@ -5605,7 +5628,7 @@ function personalItems(){
   return items;
 }
 function captureFeed(desk){
-  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.map(card=>({...card,origin:desk.defaults[kind].cached?'Cached':'Live'}))]));
+  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.map(card=>({...card,origin:desk.defaults[kind].cached||card.cached?'Cached':'Live'}))]));
 }
 function feedItems(kind){
   const today=dayKey(),now=localMinute(new Date());

@@ -37,7 +37,7 @@ function jobResults(){
     <small>${sourceStamp(state)} · Check availability with the employer.</small></div>
     <div class="job-results">${cards.slice(0,limit).map((c,index)=>`<article class="listing">
       <div><h3><a href="${esc(c.url)}" rel="noopener noreferrer" target="_blank">${esc(c.name)} ↗</a></h3>
-      <small>${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${listedDate(c.time)?'Apply by '+listedDate(c.time):'Check deadline'}</small>
+      <small>${state.cached||c.cached?'Cached':'Live'} · ${esc(new URL(c.url).hostname)} · ${esc(c.location)} · ${listedDate(c.time)?'Apply by '+listedDate(c.time):'Check deadline'}</small>
       <p>${esc(c.description)}</p></div>
       <div><button class="inline" data-action="compareListing" data-index="${index}">Compare</button>
       <button class="inline" data-action="planResult" data-kind="jobs" data-index="${index}">${icon('plus',15)}Plan</button></div></article>`).join('')}</div>

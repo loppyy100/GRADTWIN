@@ -91,6 +91,7 @@ function prepareGuidance(state,context){
     work.guidance={id,saved:Date.now(),data:guide};
     persist();
     if(editing)return;
+    broadenJobs(deskSources);
     // Update only the read-only suggestions. Leave open forms and drafts intact.
     for(const slot of document.querySelectorAll('[data-guidance]'))slot.innerHTML=guidanceLine(slot.dataset.guidance);
     if(route==='roadmap'&&!roadRequest&&!dialog.open)render();

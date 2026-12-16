@@ -64,7 +64,7 @@ function storeSources(desk){
 function sourceStamp(state){
   if(!state?.checkedAt)return '';
   const t=new Date(state.checkedAt);
-  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Cached · Saved results':state.cached?' · Cached':' · Live');
+  return 'Updated '+(dayKey(t)===dayKey()?'':dateLabel(dayKey(t))+' ')+t.toTimeString().slice(0,5)+(state.reason?' · Cached · Saved results':state.cached?' · Cached':state.mixed?' · Live and cached':' · Live');
 }
 function sourceHint(state,kind){
   const term=state?.topic||profile?.major||'';
@@ -114,6 +114,27 @@ function paintSource(kind,state){
     $('#search-results').innerHTML=searchCards(kind);
   }
 }
+// Kimi suggests search terms only. Each added posting must pass the same
+// Tavily source checks as the initial search, including country and dates.
+function broadenJobs(desk){
+  const state=desk?.defaults.jobs,guide=activeGuidance();
+  if(!guide||desk!==deskSources||!state?.attempt||state.loading||!profile?.work.daily||
+    state.cards.length>=20||state.broadened===state.attempt||state.reason&&state.reason!=='empty')return;
+  const extraRoles=guide.careers.map(c=>c.role).filter(role=>sourceTitleKey(role)!==sourceTitleKey(state.topic));
+  if(!extraRoles.length)return;
+  const attempt=state.broadened=state.attempt;
+  desk.expanding=requestSources({...sourceQuery('jobs'),extraRoles}).then(result=>{
+    if(desk!==deskSources||state.attempt!==attempt||!result.cards?.length)return;
+    const all=[...state.cards,...result.cards];
+    const live=new Set([...(state.cached?[]:state.cards),...(result.cached?[]:result.cards)].map(c=>sourceURLKey(c.url)));
+    const cards=cleanCards(all,'jobs').map(c=>({...c,cached:!live.has(sourceURLKey(c.url))}));
+    const reused=cards.filter(c=>c.cached).length;
+    Object.assign(state,{cards,mode:'live',live:true,cached:reused===cards.length,mixed:reused>0&&reused<cards.length,
+      reason:'',checkedAt:Math.max(state.checkedAt||0,result.checkedAt)});
+    paintSource('jobs',state);
+    if(!desk.pending){captureFeed(desk);storeSources(desk);drawFeed();}
+  }).finally(()=>{if(state.attempt===attempt)desk.expanding=null;});
+}
 function warmSources(force=false){
   if(!profile?.work||editing||isFile()||!window.location||!force&&(!profile.work.daily||document.visibilityState==='hidden'))return;
   prepareSources();
@@ -138,9 +159,10 @@ function warmSources(force=false){
     if(!state.cards.length)paintSource(kind,state);
     const result=await requestSources({...sourceQuery(kind),refresh:force});
     if(desk!==deskSources)return;
-    Object.assign(state,result,{loading:false});
+    Object.assign(state,result,{loading:false,mixed:false});
     if(result.reason&&state.cards.length)state.cached=true;
     paintSource(kind,state);
+    if(kind==='jobs')broadenJobs(desk);
   });
   drawFeed();
   desk.pending=Promise.allSettled(requests).then(()=>{

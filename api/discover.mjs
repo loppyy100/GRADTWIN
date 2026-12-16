@@ -24,6 +24,7 @@ function extractSourceDates(text){
 }
 function jobVariants(q){
   const roles=relatedRoles(q.topic,q.major),stage=q.graduate?'graduate entry level':'student internship placement';
+  if(q.extraRoles.length)return q.extraRoles.map(role=>[q.country,'"'+role+'"',stage,'vacancies requirements apply'].join(' '));
   const related=(start,end)=>roles.slice(start,end).map(r=>'"'+r+'"').join(' OR ');
   const area=q.country;
   return [
@@ -136,9 +137,16 @@ function directAcademic(page,q){
   }else return;
   return {name,description:text.slice(0,180),time:date,sourceId:page.sourceId};
 }
+function roleMatch(title,q){
+  const key=' '+sourceTitleKey(title)+' ';
+  return roleTitle(title)||[q.topic,...q.extraRoles].some(r=>{
+    const role=sourceTitleKey(r);
+    return role.length>=3&&key.includes(' '+role+' ');
+  });
+}
 function jobEvidence(page,q){
   const text=page.title+' '+page.text;
-  if(!jobPage(page.url,page.title)||!roleTitle(page.title))return false;
+  if(!jobPage(page.url,page.title)||!roleMatch(page.title,q))return false;
   if(expiredSource(text,'jobs',q.today))return false;
   if(/\b(?:workshops?|webinars?|job fairs?|career fairs?|salary survey|interview questions|training courses?)\b/i.test(page.title)&&
     !/\b(?:vacancy|open position|recruiting|hiring)\b/i.test(page.title))return false;
@@ -152,7 +160,7 @@ function jobEvidence(page,q){
 function jobRank(card,q){
   const title=sourceTitleKey(card.name),description=sourceTitleKey(card.description);
   const primary=sourceTitleKey(q.topic||q.major);
-  const terms=relatedRoles(q.topic,q.major);
+  const terms=[...relatedRoles(q.topic,q.major),...q.extraRoles];
   const near=terms.some(t=>wordsIn(t).filter(w=>!/^(intern|graduate|assistant|student|junior|trainee)$/.test(w)).some(w=>title.includes(w)));
   const target=wordsIn(primary);
   const chinese=q.country==='China'&&/comput|developer|software|\bcs\b|algorithm|machine learning/i.test(primary+' '+q.major)&&/开发|算法|软件|前端|后端|数据分析|测试工程师/.test(title);
@@ -167,12 +175,12 @@ function supportedTitle(label,evidence){
   return words.length>0&&words.filter(word=>evidence.includes(word)).length>=Math.ceil(words.length*.65);
 }
 // A direct, single-position title is still useful if the summarizer is unavailable.
-function directPosition(page){
+function directPosition(page,q){
   const hiring=page.title.match(/^(.{2,64}?)\s+(?:is )?hiring\s+([^|]{3,76})/i);
   const match=hiring?[null,hiring[2],hiring[1]]:page.title.match(/^(.{3,76}?)\s+(?:at|@|[-–—|])\s+([^|]{2,64})/i)||
     page.title.match(/^([^|_]{2,60}(?:实习生|工程师|开发岗))\s*[-_|]\s*([^|_]{2,64})/);
-  if(!match||!roleTitle(match[1])&&!roleTitle(match[2]))return;
-  const [role,employer]=roleTitle(match[1])?[match[1],match[2].trim()]:[match[2],match[1].trim()];
+  if(!match||!roleMatch(match[1],q)&&!roleMatch(match[2],q))return;
+  const [role,employer]=roleMatch(match[1],q)?[match[1],match[2].trim()]:[match[2],match[1].trim()];
   if(/\b(linkedin|indeed|jobberman|glassdoor|jobs?|careers?|vacancies)\b/i.test(employer))return;
   if(!/\b(apply|applications?|hiring|vacancy|responsibilities|requirements|qualifications)\b|岗位职责|职位要求|立即投递|招聘要求/i.test(page.text))return;
   return {sourceId:page.sourceId,name:employer+' · '+role,description:page.text.slice(0,190)};
@@ -202,7 +210,7 @@ function assembleCards(entries,sources,q){
       const [employer,role]=name.split(/\s+·\s+/);
       const [employerSource,roleSource]=anchor.split(/\s+·\s+/);
       const evidence=sourceTitleKey(page.title+' '+page.text+' '+new URL(page.url).hostname);
-      if(!employer||!role||!roleTitle(role)||!roleSource||!supportedTitle(employerSource,evidence)||!supportedTitle(roleSource,evidence))continue;
+      if(!employer||!role||!roleMatch(role,q)||!roleSource||!supportedTitle(employerSource,evidence)||!supportedTitle(roleSource,evidence))continue;
       if(/\b(workshops?|webinars?|job fairs?|career fairs?|scholarships?)\b/i.test(role))continue;
       if(/\b(senior|director|principal|head of|lead engineer|staff engineer)\b|高级工程师|资深|总监/i.test(role))continue;
       const dates=extractSourceDates(page.title+' '+page.text);
@@ -327,7 +335,7 @@ async function runDiscovery(q,transport,config,tavily){
     }
   }
   await collect(variants.slice(0,3));
-  const fewJobs=q.kind==='jobs'&&assembleCards(pages.map(directPosition).filter(Boolean),pages,q).length<20;
+  const fewJobs=q.kind==='jobs'&&assembleCards(pages.map(p=>directPosition(p,q)).filter(Boolean),pages,q).length<20;
   const fewDates=['events','admissions'].includes(q.kind)&&pages.filter(p=>extractSourceDates(p.text).some(d=>d.date>=q.today&&(q.kind!=='admissions'||d.closing))).length<20;
   if(succeeded&&variants.length>3&&(pages.length<35||fewJobs||fewDates))await collect(variants.slice(3));
   if(!pages.length)return {mode:'unavailable',reason:succeeded?'empty':'unavailable',cards:[]};
@@ -336,7 +344,7 @@ async function runDiscovery(q,transport,config,tavily){
   pages.sort((a,b)=>priority(b)-priority(a)||a.position-b.position||a.order-b.order);
   const sources=pages.map((p,i)=>({...p,sourceId:i+1}));
   const summaries=await summarizeSources(sources.slice(0,42),q,transport,config).catch(()=>[]);
-  const direct=sources.map(p=>q.kind==='jobs'?directPosition(p):directAcademic(p,q)).filter(Boolean);
+  const direct=sources.map(p=>q.kind==='jobs'?directPosition(p,q):directAcademic(p,q)).filter(Boolean);
   if(q.kind==='groups')for(const p of sources)for(const name of p.groups||[])
     direct.push({name,sourceId:p.sourceId,location:q.school,description:'Listed in the university directory. Ask student affairs about joining and the next meeting.'});
   const cards=assembleCards([...summaries,...direct],sources,q);
@@ -351,6 +359,8 @@ export async function discoverRequest(request,env,transport=fetch){
   const today=listedDate(input.day)&&Math.abs(Date.parse(input.day)-Date.now())<172800000?input.day:new Date().toISOString().slice(0,10);
   const q={kind:input.kind,school:cleanSource(input.school,120),country:cleanSource(input.country,96),topic:cleanSource(input.topic,120),major:cleanSource(input.major,100),graduate:!!input.graduate,today,
     year:cleanSource(input.year,2),duration:cleanSource(input.duration,2),role:cleanSource(input.role,90),
+    extraRoles:input.kind==='jobs'&&Array.isArray(input.extraRoles)?[...new Set(input.extraRoles.slice(0,3).map(s=>cleanSource(s,90))
+      .filter(s=>/^[\p{L}\p{M}\p{N} &'().+/-]{3,90}$/u.test(s)))]:[],
     goals:Array.isArray(input.goals)?input.goals.filter(g=>['study','plan','people','events','career','resume'].includes(g)).slice(0,6):[]};
   const tavily=env.TAVILY_API_KEY?.trim(),config=settings(env);
   if(!tavily||!config.key&&q.kind!=='jobs')return response({mode:'unavailable',reason:'unconfigured',cards:[]});

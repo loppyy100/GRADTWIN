@@ -58,7 +58,7 @@ function personalItems(){
   return items;
 }
 function captureFeed(desk){
-  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.map(card=>({...card,origin:desk.defaults[kind].cached?'Cached':'Live'}))]));
+  feed.snapshot=Object.fromEntries(sourceKinds.map(kind=>[kind,desk.defaults[kind].cards.map(card=>({...card,origin:desk.defaults[kind].cached||card.cached?'Cached':'Live'}))]));
 }
 function feedItems(kind){
   const today=dayKey(),now=localMinute(new Date());
