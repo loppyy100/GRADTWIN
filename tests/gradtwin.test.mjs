@@ -7,6 +7,10 @@ import {DatabaseSync} from 'node:sqlite';
 import {runInNewContext,Script} from 'node:vm';
 import worker from '../dist/server/index.js';
 import {localRequest,demoHosts} from '../server.mjs';
+import {providerCache,providerLifetime} from '../src/provider-cache.js';
+// Provider tests always inject a transport. A missing mock must never spend credits.
+globalThis.fetch=async()=>{throw Error('The test suite cannot use the network.');};
+test.beforeEach(()=>providerCache.clear());
 const source = file=>readFileSync(file,'utf8');
 const shared = source('src/countries.js').replace(/^export .*;$/gm,'')+'\n'+source('src/model.js')+'\n'+source('src/work.js')+'\n'+source('src/evidence.js').replace(/^export /gm,'');
 const student = {
@@ -405,6 +409,7 @@ test('Missing keys, failed searches and malformed provider results never create 
     async url=>url.includes('tavily')?tavilyExample():modelReply('invalid'),
     async url=>url.includes('tavily')?tavilyExample():modelReply('{"cards":[]}')
   ]){
+    providerCache.clear();
     const data=await postSearch(searchEnv,{...discoveryQuery,refresh:true},transport);
     assert.equal(data.mode,'unavailable');
     assert.deepEqual(data.cards,[]);
@@ -807,7 +812,7 @@ test('Grades and feed settings survive encrypted save and hosted profile round t
   assert.equal(saved.work.grades.subjects[0].tests.length,1);
   await ui.persisted();
 });
-test('Daily searches reject stale, invalid and undated listings, share the day cache and allow explicit refresh',async()=>{
+test('Daily searches reject stale, invalid and undated listings and respect the six-hour cache even on refresh',async()=>{
   const queries=[];
   const day=logic.dayKey(),input={kind:'updates',day,school:'Example Campus',country:'France'};
   const transport=async(url,init)=>{
@@ -830,10 +835,10 @@ test('Daily searches reject stale, invalid and undated listings, share the day c
   await postSearch(searchEnv,input,transport);
   assert.equal(queries.length,1);
   await postSearch(searchEnv,{...input,refresh:true},transport);
-  assert.equal(queries.length,2);
+  assert.equal(queries.length,1);
   await postSearch(searchEnv,{...input,kind:'regional',topic:'Paris'},transport);
-  assert.match(queries[2].query,/Paris/);
-  assert.doesNotMatch(queries[2].query,/Example Campus/);
+  assert.match(queries[1].query,/Paris/);
+  assert.doesNotMatch(queries[1].query,/Example Campus/);
 });
 test('Daily feed runs on visible Home, filters, plans and degrades per section without sharing grades',async()=>{
   const calls=[];
@@ -1985,7 +1990,8 @@ test('Generated decks follow the profile through reload, course changes, privacy
   p.work.theme='day';ui.persist();assert.equal(calls,3);
   p.work.daily=false;p.year='3';ui.persist();assert.equal(ui.currentDeck()[0],'practice');assert.equal(calls,3);
   click(ui,'out');click(ui,'confirmGuestEnd');assert.equal(ui.store.getItem('gradtwin.guest.v1'),null);
-  const other=await start();assert.equal(calls,4);assert.match(other.currentDeck()[2][0][0],/Poetry 4/);
+  const other=await start();assert.equal(calls,3);assert.match(other.currentDeck()[2][0][0],/Poetry 1/);
+  assert.equal(other.profile().work.tasks.length,0);assert.equal(other.profile().work.messages.length,0);
 });
 
 test('School directory search finds individual groups beyond the first snippet and filters navigation and unrelated campuses',async()=>{
@@ -2393,4 +2399,43 @@ test('New fields broaden thin results using generated roles without treating rol
     return Response.json({results:[{title:'Surveyor at Field Office',content:'Apply for a vacancy in Peru.',url:'https://example.org/position'}]});
   });
   assert.equal(jobs.cards.length,1);assert.equal(jobs.cards[0].name,'Field Office · Surveyor');
+});
+
+const studyRequest=(major='Law')=>({activity:'flashcards',count:20,
+  brief:JSON.stringify({major,year:'2',duration:'4',role:'Paralegal',courses:['Torts','Civil procedure'],goals:['Study support']})});
+const sendStudy=(transport,input=studyRequest(),env=sampleEnv,headers={})=>localFetch(env,transport)('/api/kimi',
+  {method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(input)});
+test('Six-hour server cache normalizes profile fields and never caches personal Kimi operations',async()=>{
+  assert.equal(providerLifetime,21600000);
+  let count=0;
+  const upstream=async()=>{count++;return modelReply(JSON.stringify({cards:modelCards('Law')}));};
+  const a=await (await sendStudy(upstream)).json();
+  const b=await (await sendStudy(upstream,studyRequest('  LAW  '))).json();
+  assert.equal(a.cached,false);assert.equal(b.cached,true);assert.equal(count,1);
+  assert.equal(a.checkedAt,b.checkedAt);
+  for(const entry of providerCache.values())entry.saved-=providerLifetime;
+  await sendStudy(upstream);assert.equal(count,2);
+  await sendStudy(upstream,studyRequest('Geology'));assert.equal(count,3);
+  const before=providerCache.size;
+  for(const [input,out] of [
+    [{messages:[{role:'user',content:'Study volcanoes'}],context:''},'Volcanoes'],
+    [{activity:'timetable',brief:'Tuesday Science'},'{"classes":[]}'],
+    [{activity:'flashcards',brief:'My private excerpt'},'{"cards":[{"question":"Why?","answer":"Example"}]}']
+  ]){
+    for(let i=0;i<2;i++)assert.equal((await sendStudy(async()=>{count++;return modelReply(out);},input)).status,200);
+  }
+  assert.equal(count,9);assert.equal(providerCache.size,before);
+});
+test('Both provider layers reuse normalized searches, including a valid empty result',async()=>{
+  let calls=0;
+  const noHits=async()=>{calls++;return Response.json({results:[]});};
+  const q={kind:'updates',topic:'Study  groups',country:'Ghana',school:'University of Ghana',major:'Law'};
+  await postSearch(searchEnv,q,noHits);
+  const result=await postSearch(searchEnv,{...q,topic:' study groups ',refresh:true},noHits);
+  assert.ok(result.cached);assert.equal(calls,1);
+  await postSearch(searchEnv,{...q,year:'3'},noHits);
+  assert.equal(calls,1);
+  await postSearch(searchEnv,{...q,country:'Kenya'},noHits);assert.equal(calls,2);
+  for(const entry of providerCache.values())entry.saved-=providerLifetime;
+  await postSearch(searchEnv,q,noHits);assert.equal(calls,3);
 });

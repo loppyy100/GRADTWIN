@@ -32,7 +32,8 @@ else writeFileSync('dist/'+hosting,JSON.stringify({d1:'DB'}));
 cpSync('drizzle','dist/.openai/drizzle',{recursive:true});
 // Each Vercel module exports its own HTTP verbs. The combined Worker has a single router.
 const workerAPI=name=>read('api/'+name+'.mjs').replace(/^(?:import .*|export const (?:GET|POST) = .*);$/gm,'');
-writeFileSync('dist/server/index.js',[model,workerAPI('kimi'),workerAPI('discover'),
+const providers=read('src/provider-cache.js').replace(/^export .*;$/gm,'');
+writeFileSync('dist/server/index.js',[model,providers,workerAPI('kimi'),workerAPI('discover'),
   read('worker/index.js').replace('__PAGE__',()=>JSON.stringify(html(false)))].join('\n'));
 const standalone=html(true);
 // Publish the complete document in one step for the running demo server.
