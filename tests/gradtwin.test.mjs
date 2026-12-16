@@ -2607,3 +2607,45 @@ test('Provider logs contain only fixed endpoint names, cache counts and actual o
   assert.deepEqual(counts,[live,{...live,hit:1,miss:0,upstreamCalls:0,kimi:0},
     {...live,endpoint:'/api/discover',upstreamCalls:2,tavily:1},live]);
 });
+
+test('Two identical guests share both provider results and refresh never contacts the server for preloads',async()=>{
+  const counts={tavily:0,kimi:0,browser:0};
+  const upstream=async(url,init)=>{
+    if(url.includes('tavily')){
+      counts.tavily++;
+      return tavilyExample();
+    }
+    counts.kimi++;
+    const prompt=JSON.parse(init.body).messages[0].content;
+    return modelReply(JSON.stringify({cards:prompt.includes('flashcards')?modelCards(student.major):[cardExample]}));
+  };
+  const browser=async(path,init)=>{
+    counts.browser++;
+    return localFetch(searchEnv,upstream)(path,init);
+  };
+  async function home(saved){
+    const ui=uiContext(browser,new URL(local+'/home'));
+    if(saved)for(const [k,v] of saved)ui.store.setItem(k,v);
+    await ui.boot();
+    if(!saved){
+      ui.guestMode();ui.setDraft({...student,work:{...logic.newWork(),tourSeen:true}});
+      await ui.finish();
+    }
+    await ui.sourceState().pending;await ui.subjectReady();
+    assert.equal(ui.currentDeck()[2].length,20);
+    assert.equal(ui.sourceState().defaults.jobs.attempt,undefined);
+    return ui;
+  }
+  const first=await home();
+  assert.deepEqual(counts,{tavily:2,kimi:3,browser:4});
+  const second=await home();
+  assert.deepEqual(counts,{tavily:2,kimi:3,browser:8});
+  assert.match(second.currentDeck()[1],/Cached/);
+  const saved=first.store.snapshot();
+  providerCache.clear();
+  await home(saved);
+  assert.deepEqual(counts,{tavily:2,kimi:3,browser:8});
+  const old=saved.map(([key,value])=>[key,value.replace(/"(checkedAt|saved)":(\d{13})/g,(_,field,time)=>'"'+field+'":'+(Number(time)-providerLifetime))]);
+  await home(old);
+  assert.deepEqual(counts,{tavily:4,kimi:6,browser:12});
+});
