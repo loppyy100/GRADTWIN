@@ -23,11 +23,17 @@ function spendToken(request){
 // answers cost no tokens. A search may issue multiple provider calls.
 function providerUsage(request,transport){
   const usage={retryAfter:0};
-  let checked=false;
+  let checked=false,tavily=0,kimi=0;
   usage.call=async(url,init)=>{
     if(!checked){checked=true;usage.retryAfter=spendToken(request);}
     if(usage.retryAfter)throw Error('Rate limited');
+    if(url==='https://api.tavily.com/search')tavily++;else kimi++;
     return transport(url,init);
+  };
+  // Only fixed route names and counts leave this module. Count attempts,
+  // including retries, exactly where the transport is invoked.
+  usage.report=(endpoint,result)=>{
+    console.info(JSON.stringify({endpoint,hit:+result.cached,miss:+!result.cached,upstreamCalls:tavily+kimi,tavily,kimi}));
   };
   return usage;
 }

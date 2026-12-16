@@ -377,6 +377,7 @@ export async function discoverRequest(request,env,transport=fetch){
       ({mode:'unavailable',reason:'unavailable',cards:[]}));
     return usage.retryAfter?{retryAfter:usage.retryAfter}:data;
   },data=>data.mode==='live'||data.reason==='empty',cacheOnly);
+  usage.report('/api/discover',result);
   if(!result.value)return response({mode:'unavailable',reason:'disabled',cards:[]});
   if(result.value.retryAfter)return limitedResponse(result.value.retryAfter);
   return response({...result.value,cached:result.cached,checkedAt:result.saved});

@@ -2593,3 +2593,17 @@ test('The preload switch returns prior results, rejects expired entries and pres
   assert.equal((await sendStudy(async()=>{calls++;return modelReply('{"classes":[]}');},timetable,paused)).status,200);
   assert.equal(calls,4);
 });
+
+test('Provider logs contain only fixed endpoint names, cache counts and actual outbound counts',async t=>{
+  const logs=[];
+  t.mock.method(console,'info',(...args)=>logs.push(args));
+  const mock=async url=>url.includes('tavily')?tavilyExample():modelReply(JSON.stringify({cards:modelCards('Law')}));
+  const input=studyRequest('Information science');
+  await sendStudy(mock,input);await sendStudy(mock,input);
+  await postSearch(searchEnv,{...discoveryQuery,kind:'updates'},mock);
+  await sendStudy(mock,{messages:[{role:'user',content:'Private text'}],context:''},sampleEnv,{'x-forwarded-for':'192.0.2.3'});
+  const counts=logs.map(args=>{assert.equal(args.length,1);return JSON.parse(args[0]);});
+  const live={endpoint:'/api/kimi',hit:0,miss:1,upstreamCalls:1,tavily:0,kimi:1};
+  assert.deepEqual(counts,[live,{...live,hit:1,miss:0,upstreamCalls:0,kimi:0},
+    {...live,endpoint:'/api/discover',upstreamCalls:2,tavily:1},live]);
+});

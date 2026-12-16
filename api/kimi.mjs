@@ -85,6 +85,7 @@ export async function kimiRequest(request,env,transport=fetch) {
     if(usage.retryAfter)return {retryAfter:usage.retryAfter};
     return {status:res.status,body:await res.json()};
   },value=>value.status===200&&!!value.body.data,cacheOnly);
+  usage.report('/api/kimi',result);
   if(!result.value)return response({reason:'disabled',error:'Automatic study suggestions are paused. Your own cards are available.'});
   if(result.value.retryAfter)return limitedResponse(result.value.retryAfter);
   const {status,body}=result.value;
