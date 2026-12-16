@@ -2439,3 +2439,26 @@ test('Both provider layers reuse normalized searches, including a valid empty re
   for(const entry of providerCache.values())entry.saved-=providerLifetime;
   await postSearch(searchEnv,q,noHits);assert.equal(calls,3);
 });
+
+test('Twenty simultaneous identical requests coalesce to one upstream call at either endpoint',async()=>{
+  let kimi=0,tavily=0;
+  const deck=async()=>{kimi++;await new Promise(resolve=>setImmediate(resolve));return modelReply(JSON.stringify({cards:modelCards('Law')}));};
+  const responses=await Promise.all(Array.from({length:20},()=>sendStudy(deck).then(res=>res.json())));
+  assert.equal(kimi,1);assert.equal(responses.filter(r=>!r.cached).length,1);
+  assert.ok(responses.every(r=>r.data.cards.length===20));
+  const search=async()=>{tavily++;await new Promise(resolve=>setImmediate(resolve));return Response.json({results:[]});};
+  const q={kind:'updates',school:'Example College',country:'Ghana',major:'Law'};
+  const pages=await Promise.all(Array.from({length:20},()=>postSearch(searchEnv,q,search)));
+  assert.equal(tavily,1);assert.equal(pages.filter(p=>p.cached).length,19);
+});
+test('A failed shared request releases its key and personal chat never coalesces',async()=>{
+  let calls=0;
+  const fail=async()=>{calls++;throw Error('mock outage');};
+  const responses=await Promise.all(Array.from({length:5},()=>sendStudy(fail)));
+  assert.ok(responses.every(r=>r.status===502));assert.equal(calls,1);
+  const retry=await sendStudy(async()=>{calls++;return modelReply(JSON.stringify({cards:modelCards('Law')}));});
+  assert.equal(retry.status,200);assert.equal(calls,2);
+  const chat={messages:[{role:'user',content:'Quiz me on torts'}],context:''};
+  await Promise.all(Array.from({length:2},()=>sendStudy(async()=>{calls++;return modelReply('A question?');},chat)));
+  assert.equal(calls,4);
+});

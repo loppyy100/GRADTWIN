@@ -1,6 +1,7 @@
 // Server only. Each warm process shares bounded, short-lived provider results.
 const providerLifetime=6*60*60*1000;
 const providerCache=new Map();
+const providerRequests=new Map();
 function cacheInput(value){
   if(typeof value==='string')return value.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
   if(Array.isArray(value))return value.map(cacheInput).sort();
@@ -50,8 +51,17 @@ function saveProvider(key,value,saved){
 async function loadProvider(key,load,keep=()=>true){
   const cached=key&&cachedProvider(key);
   if(cached)return cached;
-  const value=await load(),saved=Date.now();
-  if(key&&keep(value))saveProvider(key,value,saved);
-  return {value,saved,cached:false};
+  if(!key)return {value:await load(),saved:Date.now(),cached:false};
+  const pending=providerRequests.get(key);
+  if(pending)return {...await pending,cached:true,joined:true};
+  // Publish the promise before starting I/O. A failure must leave the key retryable.
+  const result=Promise.resolve().then(load).then(value=>{
+    const saved=Date.now();
+    if(keep(value))saveProvider(key,value,saved);
+    return {value,saved,cached:false};
+  });
+  providerRequests.set(key,result);
+  try{return await result;}
+  finally{providerRequests.delete(key);}
 }
 export {providerCache,providerKey,studyKey,loadProvider,providerLifetime};
