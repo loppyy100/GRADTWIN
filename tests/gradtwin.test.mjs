@@ -34,7 +34,7 @@ function send(id,method='GET',profile,origin=site,path='/api/profile') {
 }
 function mapStorage(){
   const map = new Map();
-  return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+  return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),snapshot:()=>[...map]};
 }
 const web={TextEncoder,TextDecoder,crypto:globalThis.crypto,btoa,atob,URL,AbortSignal,structuredClone,FormData};
 const model=runInNewContext(shared+'\n;({checkStep,readProfile,countries})',web);
@@ -1723,7 +1723,7 @@ test('Automatic source preload hydrates six scoped caches and protects them agai
       assert.match(cached.body.innerHTML,/Updated \d\d:\d\d/);
     }
     const old=JSON.parse(cache);
-    for(const s of Object.values(old[0].sources))s.checkedAt-=3600000;
+    for(const s of Object.values(old[0].sources))s.checkedAt-=7*3600000;
     const offline=await studentDesk(person,async()=>{throw Error('fixture outage')},JSON.stringify(old));
     await offline.sourceState().pending;
     assert.equal(offline.jobCards()[0].location,person.country);
@@ -2461,4 +2461,30 @@ test('A failed shared request releases its key and personal chat never coalesces
   const chat={messages:[{role:'user',content:'Quiz me on torts'}],context:''};
   await Promise.all(Array.from({length:2},()=>sendStudy(async()=>{calls++;return modelReply('A question?');},chat)));
   assert.equal(calls,4);
+});
+
+test('A guest reload makes zero requests with a cached deck, valid feed and empty search',async()=>{
+  const calls=[];
+  const browser=async(path,init={})=>{
+    const body=JSON.parse(init.body||'{}');
+    calls.push(body.kind||body.activity||path);
+    if(!init.body)return Response.json({configured:true});
+    if(body.activity==='flashcards')return Response.json({data:{cards:[['Question?','Answer.']]}});
+    if(body.activity==='guidance')return Response.json({data:makeGuide(student.major)});
+    if(body.kind==='regional')return Response.json({mode:'unavailable',reason:'empty',cards:[]});
+    return Response.json({mode:'live',cards:[sampleSource(body)]});
+  };
+  const first=uiContext(browser,new URL(local+'/home'));
+  await first.boot();first.guestMode();
+  first.setDraft({...student,work:{...logic.newWork(),tourSeen:true}});
+  await first.finish();await first.subjectReady();await first.sourceState().pending;await first.sourceState().expanding;
+  assert.ok(calls.includes('flashcards')&&calls.includes('updates')&&calls.includes('regional'));
+  calls.length=0;
+  const next=uiContext(browser,new URL(local+'/home'));
+  for(const [key,value] of first.store.snapshot())next.store.setItem(key,value);
+  await next.boot();await next.subjectReady();await next.sourceState().pending;
+  assert.deepEqual(calls,[]);
+  assert.match(next.currentDeck()[1],/Cached/);
+  assert.equal(next.sourceState().defaults.regional.reason,'empty');
+  assert.equal(next.resultList('updates').length,1);
 });

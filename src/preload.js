@@ -2,7 +2,8 @@
 let deskSources=null;
 const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
 const sourceCacheKey='gradtwin.sources.v6';
-const sourceLifetime=30*60*1000;
+const sourceLifetime=6*60*60*1000;
+const sourceTime=stamp=>Number.isFinite(stamp)&&stamp>0?Math.min(Date.now(),stamp):Date.now();
 function sourceScope(){
   const {major,country,school,role,year,duration,work,goals}=profile;
   return JSON.stringify([major,country,school,role,year,duration,[...goals].sort().join(','),work.region].map(s=>String(s).trim().toLowerCase()));
@@ -53,7 +54,8 @@ function storeSources(desk){
   const sources={};
   for(const kind of sourceKinds){
     const state=desk.defaults[kind];
-    if(state?.cards?.length)sources[kind]={cards:state.cards,checkedAt:state.checkedAt};
+    if(state?.checkedAt&&(state.cards.length||state.reason==='empty'))
+      sources[kind]={cards:state.cards,checkedAt:state.checkedAt,...state.reason==='empty'?{empty:true}:{}};
   }
   if(!Object.keys(sources).length)return;
   const list=[{id:desk.id,saved:Date.now(),sources},...savedSources().filter(x=>x.id!==desk.id)].slice(0,5);
@@ -86,6 +88,8 @@ function prepareSources(){
     const cards=Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-3*86400000?cleanCards(entry.cards,kind):[];
     const state=desk.defaults[kind]={...sourceQuery(kind),cards,loading:false};
     if(cards.length)Object.assign(state,{mode:'live',live:true,cached:true,checkedAt:t});
+    else if(Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-sourceLifetime&&(entry.empty||entry.cards?.length))
+      Object.assign(state,{cached:true,checkedAt:t,reason:'empty'});
     if(kind==='admissions')admissionsState=state;
     else if(kind==='updates'||kind==='regional')feed[kind]=state;
     else discoveries[kind]=state;
@@ -103,7 +107,10 @@ async function requestSources(input){
       return result.json();
     })()]);
     const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind,input.country);
-    return cards.length?{cards,mode:'live',live:true,cached:!!data.cached,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
+    const meta={cached:!!data.cached,checkedAt:sourceTime(data.checkedAt)};
+    if(cards.length)return {cards,mode:'live',live:true,...meta,reason:''};
+    if(data.reason==='empty'||data.mode==='live'&&data.cards?.length===0)return {cards:[],mode:'unavailable',...meta,reason:'empty'};
+    return {reason:data.reason||'unavailable'};
   }catch{return {reason:'unavailable'};}
 }
 function paintSource(kind,state){
@@ -148,7 +155,8 @@ function warmSources(force=false){
       state.cards=cleanCards(state.cards,kind);
       desk.defaults[kind].limit=20;
     }
-    return force||desk.day!==today||now-(state.attempt||state.checkedAt||0)>(state.reason?120000:sourceLifetime);
+    if(now-(state.checkedAt||0)<sourceLifetime)return false;
+    return !state.attempt||now-state.attempt>=120000;
   });
   if(!kinds.length)return;
   if(desk.day!==today)captureFeed(desk);
@@ -175,6 +183,9 @@ function warmSources(force=false){
 // Search results cannot replace a student's default feed or a more recent custom query.
 function manualSource(input){
   const desk=deskSources;
+  const primary=desk?.defaults[input.kind];
+  if(primary&&primary.topic===input.topic&&primary.country===input.country&&
+    (primary.loading||primary.checkedAt>Date.now()-sourceLifetime))return primary;
   const key=JSON.stringify(input);
   const existing=desk?.manual.get(key);
   if(existing?.loading||existing?.checkedAt>Date.now()-sourceLifetime)return existing;

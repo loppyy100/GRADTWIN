@@ -3257,19 +3257,19 @@ function prepareGuidance(state,context){
   const {id,work,enabled}=state;
   const years=Number(profile.duration)-Number(profile.year)+1;
   const cache=work.guidance;
-  if(cache?.id===id&&cache.saved>Date.now()-7*86400000&&cache.saved<=Date.now()){
+  if(cache?.id===id&&cache.saved>Date.now()-sourceLifetime&&cache.saved<=Date.now()){
     state.guide=checkedGuidance(cache.data,years);
     if(state.guide){state.guideCached=true;return;}
   }
   delete work.guidance;
   if(!enabled)return;
   const brief=JSON.stringify({...context,school:profile.school,country:profile.country});
-  state.guiding=askKimi({activity:'guidance',brief,years}).then(({data})=>{
+  state.guiding=askKimi({activity:'guidance',brief,years}).then(({data,cached,checkedAt})=>{
     if(generatedSubject!==state||profile?.work!==work||!work.daily)return;
     const guide=checkedGuidance(data,years);
     if(!guide)return;
-    state.guide=guide;
-    work.guidance={id,saved:Date.now(),data:guide};
+    state.guide=guide;state.guideCached=!!cached;
+    work.guidance={id,saved:sourceTime(checkedAt),data:guide};
     persist();
     if(editing)return;
     broadenJobs(deskSources);
@@ -3290,18 +3290,18 @@ function prepareSubject(retry=false){
   const state=generatedSubject={id,work,enabled,cards:null};
   prepareGuidance(state,context);
   const cache=work.studyCache;
-  if(cache?.id===id&&cache.saved>Date.now()-30*86400000&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
+  if(cache?.id===id&&cache.saved>Date.now()-sourceLifetime&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
     state.cards=cache.cards;state.cached=true;return;
   }
   delete work.studyCache;
   if(!enabled)return;
   state.pending=true;
-  state.ready=askKimi({activity:'flashcards',count:20,brief:JSON.stringify(context)}).then(({data})=>{
+  state.ready=askKimi({activity:'flashcards',count:20,brief:JSON.stringify(context),country,school}).then(({data,cached,checkedAt})=>{
     if(generatedSubject!==state||profile?.work!==work||!work.daily||!validSubjectCards(data?.cards))return;
     // Keep the current question stable if a student has already started reviewing it.
     if(showAnswer&&!deck)deck=currentDeck()[0];
-    state.cards=data.cards;
-    work.studyCache={id,saved:Date.now(),cards:state.cards};
+    state.cards=data.cards;state.cached=!!cached;
+    work.studyCache={id,saved:sourceTime(checkedAt),cards:state.cards};
     if(!deck)cardNumber=cardQueue(state.cards,work.recalls)[0]?.i??0;
     persist();
   }).catch(()=>{}).finally(()=>{
@@ -3475,7 +3475,8 @@ function directoryLinks(kind,school,country,major){
 let deskSources=null;
 const sourceKinds=['jobs','updates','events','admissions','groups','regional'];
 const sourceCacheKey='gradtwin.sources.v6';
-const sourceLifetime=30*60*1000;
+const sourceLifetime=6*60*60*1000;
+const sourceTime=stamp=>Number.isFinite(stamp)&&stamp>0?Math.min(Date.now(),stamp):Date.now();
 function sourceScope(){
   const {major,country,school,role,year,duration,work,goals}=profile;
   return JSON.stringify([major,country,school,role,year,duration,[...goals].sort().join(','),work.region].map(s=>String(s).trim().toLowerCase()));
@@ -3526,7 +3527,8 @@ function storeSources(desk){
   const sources={};
   for(const kind of sourceKinds){
     const state=desk.defaults[kind];
-    if(state?.cards?.length)sources[kind]={cards:state.cards,checkedAt:state.checkedAt};
+    if(state?.checkedAt&&(state.cards.length||state.reason==='empty'))
+      sources[kind]={cards:state.cards,checkedAt:state.checkedAt,...state.reason==='empty'?{empty:true}:{}};
   }
   if(!Object.keys(sources).length)return;
   const list=[{id:desk.id,saved:Date.now(),sources},...savedSources().filter(x=>x.id!==desk.id)].slice(0,5);
@@ -3559,6 +3561,8 @@ function prepareSources(){
     const cards=Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-3*86400000?cleanCards(entry.cards,kind):[];
     const state=desk.defaults[kind]={...sourceQuery(kind),cards,loading:false};
     if(cards.length)Object.assign(state,{mode:'live',live:true,cached:true,checkedAt:t});
+    else if(Number.isFinite(t)&&t<=Date.now()&&t>Date.now()-sourceLifetime&&(entry.empty||entry.cards?.length))
+      Object.assign(state,{cached:true,checkedAt:t,reason:'empty'});
     if(kind==='admissions')admissionsState=state;
     else if(kind==='updates'||kind==='regional')feed[kind]=state;
     else discoveries[kind]=state;
@@ -3576,7 +3580,10 @@ async function requestSources(input){
       return result.json();
     })()]);
     const cards=cleanCards(data?.mode==='live'?data.cards:[],input.kind,input.country);
-    return cards.length?{cards,mode:'live',live:true,cached:!!data.cached,checkedAt:Date.now(),reason:''}:{reason:data?.reason||'empty'};
+    const meta={cached:!!data.cached,checkedAt:sourceTime(data.checkedAt)};
+    if(cards.length)return {cards,mode:'live',live:true,...meta,reason:''};
+    if(data.reason==='empty'||data.mode==='live'&&data.cards?.length===0)return {cards:[],mode:'unavailable',...meta,reason:'empty'};
+    return {reason:data.reason||'unavailable'};
   }catch{return {reason:'unavailable'};}
 }
 function paintSource(kind,state){
@@ -3621,7 +3628,8 @@ function warmSources(force=false){
       state.cards=cleanCards(state.cards,kind);
       desk.defaults[kind].limit=20;
     }
-    return force||desk.day!==today||now-(state.attempt||state.checkedAt||0)>(state.reason?120000:sourceLifetime);
+    if(now-(state.checkedAt||0)<sourceLifetime)return false;
+    return !state.attempt||now-state.attempt>=120000;
   });
   if(!kinds.length)return;
   if(desk.day!==today)captureFeed(desk);
@@ -3648,6 +3656,9 @@ function warmSources(force=false){
 // Search results cannot replace a student's default feed or a more recent custom query.
 function manualSource(input){
   const desk=deskSources;
+  const primary=desk?.defaults[input.kind];
+  if(primary&&primary.topic===input.topic&&primary.country===input.country&&
+    (primary.loading||primary.checkedAt>Date.now()-sourceLifetime))return primary;
   const key=JSON.stringify(input);
   const existing=desk?.manual.get(key);
   if(existing?.loading||existing?.checkedAt>Date.now()-sourceLifetime)return existing;
@@ -6935,12 +6946,25 @@ function saveNotice(){
   if(!guest)return '';
   return 'Guest session'+(deviceAvailable&&!locked?' · <button class="inline" data-action="saveLater">Save profile</button>':'');
 }
+let aiProbe;
 async function probeAI(){
   if(isFile()||!window.location)return;
-  try{
-    const res=await fetch('/api/kimi',{cache:'no-store',signal:AbortSignal.timeout(5000)});
-    if(res.ok)kimi=await res.json();
-  }catch{kimi={configured:false};}
+  if(aiProbe)return aiProbe;
+  aiProbe=(async()=>{
+    const key='gradtwin.ai-status.v1';
+    try{
+      const status=JSON.parse(localStorage.getItem(key));
+      if(status?.configured===true&&status.checkedAt<=Date.now()&&status.checkedAt>Date.now()-sourceLifetime){
+        kimi={configured:true};return;
+      }
+    }catch{}
+    try{
+      const res=await fetch('/api/kimi',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(res.ok)kimi=await res.json();
+      if(kimi.configured)try{localStorage.setItem(key,JSON.stringify({configured:true,checkedAt:Date.now()}));}catch{}
+    }catch{kimi={configured:false};}
+  })();
+  try{await aiProbe;}finally{aiProbe=null;}
   if(profile&&!editing&&$('#ai-status'))$('#ai-status').textContent=aiStatus();
 }
 const aiStatus=()=>isFile()?'TOBULUS preview':kimi.configured?'TOBULUS ready':'TOBULUS unavailable';
@@ -7977,7 +8001,7 @@ function info(type) {
   const location = local?'Password-protected profiles are encrypted in this browser. Online guest profiles, chats and files are saved here without a password. End your guest session before handing over a shared device.':
     'Your profile is saved to your signed-in account. You can edit or delete it from your dashboard.';
   modal(privacy?'Your privacy':'Setting up GradTwin',`<p>${privacy?location:'Enter the country where you attend university. For program length, choose the total number of years for your degree, including the year you’re in now.'}</p>
-    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. Automatic flashcards share your field, program length, year, course titles, career target and goals with Kimi. Your profile stores this deck for up to 30 days. Kimi also uses these fields, school and country for coaching suggestions, cached in your profile for up to seven days. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Custom roadmap and interview requests share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
+    <p>${privacy?'Your name and age stay out of searches. Search shares the query, country and relevant university with Tavily and Kimi. With automatic updates on, GradTwin looks up jobs, programs, events, groups and news using your major, career goal, study stage and location. Public results are cached here for up to three days. Automatic flashcards share your field, program length, year, course titles, career target and goals with Kimi. Your profile reuses this deck for six hours. Kimi also uses these fields, school and country for coaching suggestions, cached in your profile for six hours. When you use AI timetable import, Kimi receives the timetable text and any images needed for recognition. Switch this off in the import window to read locally. Campus looks for school photos on Wikimedia Commons. Turn automatic lookups off in Daily feed. Personal cover photos stay in your profile. Searches exclude grades. Opening a map loads OpenStreetMap and may send the venue and area to Photon. TOBULUS uses Kimi as its AI provider. Kimi receives your chat and study context when you send a message, and the review text when you run a panel. Custom roadmap and interview requests share the text you review and submit. Library contents stay here unless you share an excerpt or send a file. Where configured, Gmail uses Google sign-in and sends selected files only after review. Check personal details before sharing.':'No major yet? Enter “Undeclared”. Age and target career are optional. Choose at least one goal. You can revisit your answers later.'}</p>
     <button type="button" class="primary" data-action="close">Got it</button>`);
 }
 

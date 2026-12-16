@@ -25,7 +25,9 @@ function studyKey(input,model,region){
     }else if(!['topic','major','year','duration','country','school','role'].includes(field)||
       typeof item!=='string'||item.length>150)return null;
   }
-  return providerKey('kimi/'+input.activity,{model,region,profile,count:input.count,years:input.years});
+  const school=typeof input.school==='string'?input.school.slice(0,120):'';
+  const country=typeof input.country==='string'?input.country.slice(0,96):'';
+  return providerKey('kimi/'+input.activity,{model,region,profile,school,country,count:input.count,years:input.years});
 }
 function cachedProvider(key){
   const entry=providerCache.get(key);

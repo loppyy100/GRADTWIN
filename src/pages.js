@@ -124,12 +124,25 @@ function saveNotice(){
   if(!guest)return '';
   return 'Guest session'+(deviceAvailable&&!locked?' · <button class="inline" data-action="saveLater">Save profile</button>':'');
 }
+let aiProbe;
 async function probeAI(){
   if(isFile()||!window.location)return;
-  try{
-    const res=await fetch('/api/kimi',{cache:'no-store',signal:AbortSignal.timeout(5000)});
-    if(res.ok)kimi=await res.json();
-  }catch{kimi={configured:false};}
+  if(aiProbe)return aiProbe;
+  aiProbe=(async()=>{
+    const key='gradtwin.ai-status.v1';
+    try{
+      const status=JSON.parse(localStorage.getItem(key));
+      if(status?.configured===true&&status.checkedAt<=Date.now()&&status.checkedAt>Date.now()-sourceLifetime){
+        kimi={configured:true};return;
+      }
+    }catch{}
+    try{
+      const res=await fetch('/api/kimi',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(res.ok)kimi=await res.json();
+      if(kimi.configured)try{localStorage.setItem(key,JSON.stringify({configured:true,checkedAt:Date.now()}));}catch{}
+    }catch{kimi={configured:false};}
+  })();
+  try{await aiProbe;}finally{aiProbe=null;}
   if(profile&&!editing&&$('#ai-status'))$('#ai-status').textContent=aiStatus();
 }
 const aiStatus=()=>isFile()?'TOBULUS preview':kimi.configured?'TOBULUS ready':'TOBULUS unavailable';

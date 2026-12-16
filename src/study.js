@@ -76,19 +76,19 @@ function prepareGuidance(state,context){
   const {id,work,enabled}=state;
   const years=Number(profile.duration)-Number(profile.year)+1;
   const cache=work.guidance;
-  if(cache?.id===id&&cache.saved>Date.now()-7*86400000&&cache.saved<=Date.now()){
+  if(cache?.id===id&&cache.saved>Date.now()-sourceLifetime&&cache.saved<=Date.now()){
     state.guide=checkedGuidance(cache.data,years);
     if(state.guide){state.guideCached=true;return;}
   }
   delete work.guidance;
   if(!enabled)return;
   const brief=JSON.stringify({...context,school:profile.school,country:profile.country});
-  state.guiding=askKimi({activity:'guidance',brief,years}).then(({data})=>{
+  state.guiding=askKimi({activity:'guidance',brief,years}).then(({data,cached,checkedAt})=>{
     if(generatedSubject!==state||profile?.work!==work||!work.daily)return;
     const guide=checkedGuidance(data,years);
     if(!guide)return;
-    state.guide=guide;
-    work.guidance={id,saved:Date.now(),data:guide};
+    state.guide=guide;state.guideCached=!!cached;
+    work.guidance={id,saved:sourceTime(checkedAt),data:guide};
     persist();
     if(editing)return;
     broadenJobs(deskSources);
@@ -109,18 +109,18 @@ function prepareSubject(retry=false){
   const state=generatedSubject={id,work,enabled,cards:null};
   prepareGuidance(state,context);
   const cache=work.studyCache;
-  if(cache?.id===id&&cache.saved>Date.now()-30*86400000&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
+  if(cache?.id===id&&cache.saved>Date.now()-sourceLifetime&&cache.saved<=Date.now()&&validSubjectCards(cache.cards)){
     state.cards=cache.cards;state.cached=true;return;
   }
   delete work.studyCache;
   if(!enabled)return;
   state.pending=true;
-  state.ready=askKimi({activity:'flashcards',count:20,brief:JSON.stringify(context)}).then(({data})=>{
+  state.ready=askKimi({activity:'flashcards',count:20,brief:JSON.stringify(context),country,school}).then(({data,cached,checkedAt})=>{
     if(generatedSubject!==state||profile?.work!==work||!work.daily||!validSubjectCards(data?.cards))return;
     // Keep the current question stable if a student has already started reviewing it.
     if(showAnswer&&!deck)deck=currentDeck()[0];
-    state.cards=data.cards;
-    work.studyCache={id,saved:Date.now(),cards:state.cards};
+    state.cards=data.cards;state.cached=!!cached;
+    work.studyCache={id,saved:sourceTime(checkedAt),cards:state.cards};
     if(!deck)cardNumber=cardQueue(state.cards,work.recalls)[0]?.i??0;
     persist();
   }).catch(()=>{}).finally(()=>{
