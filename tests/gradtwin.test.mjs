@@ -7,10 +7,10 @@ import {DatabaseSync} from 'node:sqlite';
 import {runInNewContext,Script} from 'node:vm';
 import worker from '../dist/server/index.js';
 import {localRequest,demoHosts} from '../server.mjs';
-import {providerCache,providerLifetime} from '../src/provider-cache.js';
+import {providerCache,providerLifetime,providerBuckets} from '../src/provider-cache.js';
 // Provider tests always inject a transport. A missing mock must never spend credits.
 globalThis.fetch=async()=>{throw Error('The test suite cannot use the network.');};
-test.beforeEach(()=>providerCache.clear());
+test.beforeEach(()=>{providerCache.clear();providerBuckets.clear();});
 const source = file=>readFileSync(file,'utf8');
 const shared = source('src/countries.js').replace(/^export .*;$/gm,'')+'\n'+source('src/model.js')+'\n'+source('src/work.js')+'\n'+source('src/evidence.js').replace(/^export /gm,'');
 const student = {
@@ -2522,4 +2522,33 @@ test('The tour only loads Home and cards, even when students open other tabs whi
   await ui.sourceState().pending;
   for(const path of ['home','campus','admissions','career'])ui.navigate(path);
   assert.equal(calls.length,6);
+});
+
+test('One IP shares a refilling budget across routes while cache hits and other networks still work',async()=>{
+  const headers={'x-vercel-forwarded-for':'192.0.2.12','x-forwarded-for':'192.0.2.200'};
+  let calls=0;
+  const mock=async url=>{
+    calls++;
+    return url.includes('tavily')?Response.json({results:[]}):modelReply(JSON.stringify({cards:modelCards('Law')}));
+  };
+  const chat={messages:[{role:'user',content:'Review this topic'}],context:''};
+  const search=(topic='Exhibitions')=>localFetch(searchEnv,mock)('/api/discover',{method:'POST',
+    headers:{...headers,'content-type':'application/json'},body:JSON.stringify({kind:'updates',topic,country:'Ghana'})});
+  await Promise.all(Array.from({length:20},()=>sendStudy(mock,studyRequest(),searchEnv,headers)));
+  assert.equal(calls,1);
+  await search();
+  const chats=await Promise.all(Array.from({length:29},()=>sendStudy(mock,chat,searchEnv,headers)));
+  assert.equal(calls,30);assert.equal(chats.filter(r=>r.status===200).length,28);
+  const blocked=chats.find(r=>r.status===429);
+  assert.ok(Number(blocked.headers.get('retry-after'))>0);
+  assert.match((await blocked.json()).error,/try again/);
+  assert.equal((await search('Debate')).status,429);
+  assert.equal((await (await search()).json()).cached,true);
+  assert.equal((await (await sendStudy(mock,studyRequest(),searchEnv,headers)).json()).cached,true);
+  assert.equal(calls,30);
+  assert.equal((await sendStudy(mock,chat,searchEnv,{'x-vercel-forwarded-for':'192.0.2.13'})).status,200);
+  providerBuckets.get('192.0.2.12').updated-=120000;
+  assert.equal((await search('Debate')).status,200);
+  assert.equal((await sendStudy(mock,chat,searchEnv,headers)).status,429);
+  assert.equal(calls,32);
 });

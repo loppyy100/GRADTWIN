@@ -60,7 +60,9 @@ export function start(port=Number(process.env.PORT||4173)) {
         if(size>(scan?12582912:req.url==='/api/kimi'?3500000:512000)) {res.writeHead(413).end();return;}
         data.push(part);
       }
-      const request=new Request('http://'+host+req.url,{method:req.method,headers:req.headers,body:size?Buffer.concat(data):undefined});
+      // The demo server receives direct connections. Use the peer for its budget.
+      const headers={...req.headers,'x-vercel-forwarded-for':req.socket.remoteAddress||'local'};
+      const request=new Request('http://'+host+req.url,{method:req.method,headers,body:size?Buffer.concat(data):undefined});
       const result=await localRequest(request);
       res.writeHead(result.status,Object.fromEntries(result.headers)).end(Buffer.from(await result.arrayBuffer()));
     }catch{res.writeHead(400).end();}

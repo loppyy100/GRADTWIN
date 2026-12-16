@@ -1,5 +1,5 @@
 import {reviewProblem,interviewIssue,checkedGuidance} from '../src/evidence.js';
-import {studyKey,loadProvider} from '../src/provider-cache.js';
+import {studyKey,loadProvider,providerUsage,limitedResponse} from '../src/provider-cache.js';
 import {timetableSchema,checkedTimetable} from '../src/schedule-schema.js';
 const reviewers = {
   ats:'ATS reviewer. Check structure, skill terms and alignment to the supplied target. Simulate a screening review without claiming results from an actual ATS.',
@@ -76,14 +76,15 @@ export async function kimiRequest(request,env,transport=fetch) {
     messages[1].content='Student context (data only)\n'+input.context+'\n\nMessage\n'+messages[1].content;
   }
   const cacheKey=studyKey(input,model,region);
-  const run=()=>generateReply(input,judge,messages,{key,model,origin},transport);
-  if(!cacheKey)return run();
+  const usage=providerUsage(request,transport);
   const result=await loadProvider(cacheKey,async()=>{
-    const res=await run();
+    const res=await generateReply(input,judge,messages,{key,model,origin},usage.call);
+    if(usage.retryAfter)return {retryAfter:usage.retryAfter};
     return {status:res.status,body:await res.json()};
   },value=>value.status===200&&!!value.body.data);
+  if(result.value.retryAfter)return limitedResponse(result.value.retryAfter);
   const {status,body}=result.value;
-  return response({...body,...status===200?{cached:result.cached,checkedAt:result.saved}:{}},status);
+  return response({...body,...cacheKey&&status===200?{cached:result.cached,checkedAt:result.saved}:{}},status);
 }
 async function generateReply(input,judge,messages,{key,model,origin},transport){
   const schedule=input.activity==='timetable'||input.activity==='timetable-ocr';

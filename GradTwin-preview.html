@@ -3577,6 +3577,7 @@ async function requestSources(input){
   try{
     const data=await Promise.race([timeout,(async()=>{
       const result=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal});
+      if(result.status===429)return {reason:'rate_limited'};
       if(!result.ok)throw new Error();
       return result.json();
     })()]);
@@ -3702,6 +3703,7 @@ function jobCards(){
 function discoveryNote(state){
   if(isFile())return 'Open GradTwin online to search live sources.';
   if(state?.reason==='empty')return 'No matching sources found. Try a broader search.';
+  if(state?.reason==='rate_limited')return 'Search is busy on this network. Try again in a couple of minutes.';
   if(state?.reason==='unconfigured')return 'Live search is unavailable right now.';
   if(state?.reason)return 'Live search is unavailable. Please retry.';
   return 'Search to see current results.';

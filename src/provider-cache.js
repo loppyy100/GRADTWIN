@@ -2,6 +2,40 @@
 const providerLifetime=6*60*60*1000;
 const providerCache=new Map();
 const providerRequests=new Map();
+const providerBuckets=new Map();
+const bucketCapacity=30,tokenInterval=3600000/bucketCapacity;
+function spendToken(request){
+  const h=request.headers;
+  const forwarded=h.get('x-vercel-forwarded-for')||h.get('x-forwarded-for')||h.get('cf-connecting-ip')||h.get('x-real-ip')||'local';
+  const ip=forwarded.split(',',1)[0].trim().toLowerCase().replace(/^::ffff:/,'').slice(0,64);
+  const now=Date.now(),bucket=providerBuckets.get(ip);
+  const balance=bucket?Math.min(bucketCapacity,bucket.tokens+Math.max(0,now-bucket.updated)/tokenInterval):bucketCapacity;
+  if(balance<1)return Math.ceil((1-balance)*tokenInterval/1000);
+  // Bound memory on busy deployments. A full bucket needs no saved state.
+  if(!bucket&&providerBuckets.size>=4096){
+    for(const [id,b] of providerBuckets)if(now-b.updated>=3600000)providerBuckets.delete(id);
+    if(providerBuckets.size>=4096)return 120;
+  }
+  providerBuckets.set(ip,{tokens:balance-1,updated:now});
+  return 0;
+}
+// Charge once, at the first real provider call. Hits, followers and local
+// answers cost no tokens. A search may issue multiple provider calls.
+function providerUsage(request,transport){
+  const usage={retryAfter:0};
+  let checked=false;
+  usage.call=async(url,init)=>{
+    if(!checked){checked=true;usage.retryAfter=spendToken(request);}
+    if(usage.retryAfter)throw Error('Rate limited');
+    return transport(url,init);
+  };
+  return usage;
+}
+function limitedResponse(seconds){
+  return Response.json({mode:'unavailable',reason:'rate_limited',cards:[],
+    error:'Too many requests from this network. Please try again in a couple of minutes.'},
+    {status:429,headers:{'cache-control':'no-store','retry-after':String(seconds)}});
+}
 function cacheInput(value){
   if(typeof value==='string')return value.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
   if(Array.isArray(value))return value.map(cacheInput).sort();
@@ -66,4 +100,4 @@ async function loadProvider(key,load,keep=()=>true){
   try{return await result;}
   finally{providerRequests.delete(key);}
 }
-export {providerCache,providerKey,studyKey,loadProvider,providerLifetime};
+export {providerCache,providerKey,studyKey,loadProvider,providerLifetime,providerUsage,providerBuckets,limitedResponse};

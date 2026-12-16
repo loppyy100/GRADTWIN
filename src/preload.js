@@ -103,6 +103,7 @@ async function requestSources(input){
   try{
     const data=await Promise.race([timeout,(async()=>{
       const result=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal});
+      if(result.status===429)return {reason:'rate_limited'};
       if(!result.ok)throw new Error();
       return result.json();
     })()]);
