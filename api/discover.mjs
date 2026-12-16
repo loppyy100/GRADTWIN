@@ -1,6 +1,6 @@
 import {safeSource,discoveryTypes,relatedRoles,sourceURLKey,sourceTitleKey,listedDate,rejectedVenue,academicSite,expiredSource,roleTitle,jobPage,cleanSnippet,needsTranslation,locateSource} from '../src/discovery.js';
 import {response,settings} from './kimi.mjs';
-import {providerKey,loadProvider,providerUsage,limitedResponse} from '../src/provider-cache.js';
+import {providerKey,loadProvider,providerUsage,limitedResponse,preloadPaused} from '../src/provider-cache.js';
 
 const cleanSource=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';
 const wordsIn=v=>sourceTitleKey(v).split(' ').filter(w=>w.length>1&&!/^(the|and|for|of|in|at|to|or|by|an|from)$/.test(w));
@@ -368,14 +368,16 @@ export async function discoverRequest(request,env,transport=fetch){
       .filter(s=>/^[\p{L}\p{M}\p{N} &'().+/-]{3,90}$/u.test(s)))]:[],
     goals:Array.isArray(input.goals)?input.goals.filter(g=>['study','plan','people','events','career','resume'].includes(g)).slice(0,6):[]};
   const tavily=env.TAVILY_API_KEY?.trim(),config=settings(env);
-  if(!tavily||!config.key&&q.kind!=='jobs')return response({mode:'unavailable',reason:'unconfigured',cards:[]});
+  const cacheOnly=preloadPaused(env);
+  if(!cacheOnly&&(!tavily||!config.key&&q.kind!=='jobs'))return response({mode:'unavailable',reason:'unconfigured',cards:[]});
   const key=providerKey('discover/'+q.kind,{...q,model:config.model,region:config.region});
   const usage=providerUsage(request,transport);
   const result=await loadProvider(key,async()=>{
     const data=await runDiscovery(q,usage.call,config,tavily).catch(()=>
       ({mode:'unavailable',reason:'unavailable',cards:[]}));
     return usage.retryAfter?{retryAfter:usage.retryAfter}:data;
-  },data=>data.mode==='live'||data.reason==='empty');
+  },data=>data.mode==='live'||data.reason==='empty',cacheOnly);
+  if(!result.value)return response({mode:'unavailable',reason:'disabled',cards:[]});
   if(result.value.retryAfter)return limitedResponse(result.value.retryAfter);
   return response({...result.value,cached:result.cached,checkedAt:result.saved});
 }

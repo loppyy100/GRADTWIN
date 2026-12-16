@@ -84,9 +84,11 @@ function saveProvider(key,value,saved){
   }
   providerCache.set(key,{value,saved,size});
 }
-async function loadProvider(key,load,keep=()=>true){
+const preloadPaused=env=>String(env.PRELOAD_ENABLED).trim().toLowerCase()==='false';
+async function loadProvider(key,load,keep=()=>true,cacheOnly=false){
   const cached=key&&cachedProvider(key);
   if(cached)return cached;
+  if(cacheOnly)return {value:null,cached:false};
   if(!key)return {value:await load(),saved:Date.now(),cached:false};
   const pending=providerRequests.get(key);
   if(pending)return {...await pending,cached:true,joined:true};
@@ -100,4 +102,4 @@ async function loadProvider(key,load,keep=()=>true){
   try{return await result;}
   finally{providerRequests.delete(key);}
 }
-export {providerCache,providerKey,studyKey,loadProvider,providerLifetime,providerUsage,providerBuckets,limitedResponse};
+export {providerCache,providerKey,studyKey,loadProvider,providerLifetime,providerUsage,providerBuckets,limitedResponse,preloadPaused};

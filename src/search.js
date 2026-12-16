@@ -16,6 +16,7 @@ function discoveryNote(state){
   if(isFile())return 'Open GradTwin online to search live sources.';
   if(state?.reason==='empty')return 'No matching sources found. Try a broader search.';
   if(state?.reason==='rate_limited')return 'Search is busy on this network. Try again in a couple of minutes.';
+  if(state?.reason==='disabled')return 'Live search is paused. You can still use the links below.';
   if(state?.reason==='unconfigured')return 'Live search is unavailable right now.';
   if(state?.reason)return 'Live search is unavailable. Please retry.';
   return 'Search to see current results.';

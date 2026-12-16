@@ -2552,3 +2552,44 @@ test('One IP shares a refilling budget across routes while cache hits and other 
   assert.equal((await sendStudy(mock,chat,searchEnv,headers)).status,429);
   assert.equal(calls,32);
 });
+
+test('PRELOAD_ENABLED=false serves cache only and never calls a provider across a cold guest and every tab',async()=>{
+  const env={...searchEnv,PRELOAD_ENABLED:' false '};
+  let calls=0;
+  const deny=async()=>{calls++;throw Error('Unexpected provider request');};
+  const mock=localFetch(env,deny);
+  const ui=uiContext((path,init)=>path.startsWith('/api/')?mock(path,init):Response.json({}),new URL(local+'/home'));
+  await ui.boot();ui.guestMode();ui.setDraft({...student,work:{...logic.newWork(),tourSeen:true}});
+  await ui.finish();await ui.subjectReady();await ui.sourceState().pending;
+  assert.ok(ui.dailyItems().length>=15);
+  assert.equal(ui.currentDeck()[0],'practice');
+  ui.navigate('career');await ui.subjectReady();
+  ui.navigate('campus');click(ui,'search',{kind:'groups'});ui.navigate('admissions');
+  await ui.sourceState().pending;
+  assert.ok(Object.values(ui.sourceState().defaults).every(state=>state.reason==='disabled'&&!state.loading));
+  ui.navigate('home');await ui.loadFeed(true);
+  assert.equal((await (await sendStudy(deny,studyRequest(),env)).json()).reason,'disabled');
+  assert.equal(calls,0);assert.equal(providerBuckets.size,0);assert.equal(providerCache.size,0);
+});
+test('The preload switch returns prior results, rejects expired entries and preserves deliberate private requests',async()=>{
+  const paused={...searchEnv,PRELOAD_ENABLED:false};
+  let calls=0;
+  const mock=async url=>{
+    calls++;
+    return url.includes('tavily')?Response.json({results:[]}):modelReply(JSON.stringify({cards:modelCards('Law')}));
+  };
+  const q={kind:'updates',country:'Ghana',school:'Example College',topic:'Law'};
+  await sendStudy(mock);await postSearch(searchEnv,q,mock);
+  const deck=await (await sendStudy(mock,studyRequest(),paused)).json();
+  assert.ok(deck.cached&&deck.data.cards.length===20);
+  assert.equal((await postSearch(paused,q,mock)).cached,true);
+  for(const entry of providerCache.values())entry.saved-=providerLifetime;
+  assert.equal((await postSearch(paused,q,mock)).reason,'disabled');
+  assert.equal((await (await sendStudy(mock,studyRequest(),paused)).json()).reason,'disabled');
+  assert.equal(calls,2);
+  const chat={messages:[{role:'user',content:'What should I review?'}],context:''};
+  assert.equal((await sendStudy(async()=>{calls++;return modelReply('Review a topic.');},chat,paused)).status,200);
+  const timetable={activity:'timetable',brief:'Thursday Studio'};
+  assert.equal((await sendStudy(async()=>{calls++;return modelReply('{"classes":[]}');},timetable,paused)).status,200);
+  assert.equal(calls,4);
+});

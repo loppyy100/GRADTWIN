@@ -1,5 +1,5 @@
 import {reviewProblem,interviewIssue,checkedGuidance} from '../src/evidence.js';
-import {studyKey,loadProvider,providerUsage,limitedResponse} from '../src/provider-cache.js';
+import {studyKey,loadProvider,providerUsage,limitedResponse,preloadPaused} from '../src/provider-cache.js';
 import {timetableSchema,checkedTimetable} from '../src/schedule-schema.js';
 const reviewers = {
   ats:'ATS reviewer. Check structure, skill terms and alignment to the supplied target. Simulate a screening review without claiming results from an actual ATS.',
@@ -45,9 +45,12 @@ export async function kimiRequest(request,env,transport=fetch) {
   if (request.method!=='POST') return response({error:'Unsupported method.'},405);
   if (request.headers.get('origin')!==new URL(request.url).origin) return response({error:'Open GradTwin from its own address.'},403);
   if (!request.headers.get('content-type')?.startsWith('application/json')) return response({error:'Expected JSON.'},415);
-  if (!key) return response({error:'TOBULUS is currently unavailable.'},503);
+  const paused=preloadPaused(env);
+  if (!key&&!paused) return response({error:'TOBULUS is currently unavailable.'},503);
   const input=await request.json().catch(()=>null);
   if (!input || typeof input!=='object') return response({error:'Invalid request.'},400);
+  const cacheOnly=paused&&['flashcards','guidance'].includes(input.activity);
+  if(!key&&!cacheOnly)return response({error:'TOBULUS is currently unavailable.'},503);
   const judge = input.judge;
   let messages;
   if(input.activity!==undefined){
@@ -81,7 +84,8 @@ export async function kimiRequest(request,env,transport=fetch) {
     const res=await generateReply(input,judge,messages,{key,model,origin},usage.call);
     if(usage.retryAfter)return {retryAfter:usage.retryAfter};
     return {status:res.status,body:await res.json()};
-  },value=>value.status===200&&!!value.body.data);
+  },value=>value.status===200&&!!value.body.data,cacheOnly);
+  if(!result.value)return response({reason:'disabled',error:'Automatic study suggestions are paused. Your own cards are available.'});
   if(result.value.retryAfter)return limitedResponse(result.value.retryAfter);
   const {status,body}=result.value;
   return response({...body,...cacheKey&&status===200?{cached:result.cached,checkedAt:result.saved}:{}},status);

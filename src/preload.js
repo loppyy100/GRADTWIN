@@ -159,6 +159,7 @@ function warmSources(force=false,requested=['updates','regional']){
   const kinds=requested.filter(kind=>{
     const state=desk.defaults[kind];
     if(!state||state.loading)return false;
+    if(!force&&state.reason==='disabled')return false;
     if(now-(state.checkedAt||0)<sourceLifetime)return false;
     return !state.attempt||now-state.attempt>=120000;
   });
