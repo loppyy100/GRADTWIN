@@ -67,7 +67,8 @@ function studyKey(input,model,region){
   }
   const school=typeof input.school==='string'?input.school.slice(0,120):'';
   const country=typeof input.country==='string'?input.country.slice(0,96):'';
-  return providerKey('kimi/'+input.activity,{model,region,profile,school,country,count:input.count,years:input.years});
+  const size=input.activity==='guidance'?input.years:[15,20].includes(input.count)?input.count:5;
+  return providerKey('kimi/'+input.activity,{model,region,profile,school,country,size});
 }
 function cachedProvider(key){
   const entry=providerCache.get(key);

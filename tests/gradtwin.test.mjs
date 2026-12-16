@@ -2649,3 +2649,18 @@ test('Two identical guests share both provider results and refresh never contact
   await home(old);
   assert.deepEqual(counts,{tavily:4,kimi:6,browser:12});
 });
+
+test('An open Home tab does not repeatedly retry an outage while manual refresh still works',async()=>{
+  let calls=0;
+  const ui=uiContext(async path=>{
+    if(path!=='/api/discover')return Response.json({configured:false});
+    calls++;throw Error('Simulated outage');
+  },new URL(local+'/home'));
+  await ui.boot();ui.guestMode();
+  ui.setDraft({...student,work:{...logic.newWork(),tourSeen:true}});
+  await ui.finish();await ui.sourceState().pending;
+  assert.equal(calls,2);
+  for(const kind of ['regional','updates'])ui.sourceState().defaults[kind].attempt-=180000;
+  await ui.loadFeed();assert.equal(calls,2);
+  await ui.loadFeed(true);assert.equal(calls,4);
+});

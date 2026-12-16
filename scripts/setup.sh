@@ -27,6 +27,7 @@ import {existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 const path='.env.local';
 const old=existsSync(path)?parseEnv(readFileSync(path,'utf8')):{};
 const entries={
+  PRELOAD_ENABLED:old.PRELOAD_ENABLED||'true',
   KIMI_REGION:process.env.KIMI_REGION,
   KIMI_API_KEY:process.env.NEW_KIMI.trim()||old.KIMI_API_KEY||'',
   TAVILY_API_KEY:process.env.NEW_TAVILY.trim()||old.TAVILY_API_KEY||'',
